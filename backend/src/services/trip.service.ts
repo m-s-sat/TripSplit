@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import {
+  MEMBER_COLORS,
+  keyBetween,
+  startOfLocalDay,
+  type CreateTripInput,
+  type TripReport,
+  type TripSnapshot,
+  type TripSummaryDto,
+  type UpdateTripInput,
+} from '@tripsplit/shared';
+import { ConflictError } from '../core/errors';
+import type { Db } from '../db/client';
+import { memberPeriods, members, stops, trips, type MemberRow, type StopRow, type TripRow, type UserRow } from '../db/schema';
+import { JoinCode } from '../utils/join-code';
+import type { AccessService } from './access.service';
+import type { ActivityService } from './activity.service';
+import type { MemberService } from './member.service';
+import type { SnapshotService } from './snapshot.service';
+import type { TripChange } from './types';
+
+export interface NewTrip extends CreateTripInput {
+  isDemo?: boolean;
+}
+
+export interface CreatedTrip {
+  trip: TripRow;
+  member: MemberRow;
+  origin: StopRow;
+  destination: StopRow;
+}
+
+export class TripService {
+  constructor(
+    private readonly db: Db,
+    private readonly access: AccessService,
+    private readonly activity: ActivityService,
+    private readonly members: MemberService,
+    private readonly snapshots: SnapshotService,
+  ) {}
+
+  async listForUser(userId: string): Promise<TripSummaryDto[]> {
+    const rows = await this.db
+      .select({ tripId: members.tripId, memberId: members.id })
+      .from(members)
+      .innerJoin(trips, eq(trips.id, members.tripId))
+      .where(eq(members.userId, userId))
+      .orderBy(desc(trips.updatedAt));
+    const summaries: TripSummaryDto[] = [];
+    for (const row of rows) summaries.push(await this.snapshots.summary(row.tripId, row.memberId));
+    return summaries;
+  }
+
+  async create(userId: string, input: CreateTripInput): Promise<TripChange> {
+    const user = await this.access.user(userId);
+    const created = await this.createRecords(user, input);
+    await this.activity.log({
+      tripId: created.trip.id,
+      actorMemberId: created.member.id,
+      type: 'TRIP_CREATED',
+      message: `${created.member.displayName} created the trip`,
+    });
+    return { tripId: created.trip.id, actorMemberId: created.member.id, type: 'TRIP_CREATED' };
+  }
+
+  async createRecords(user: UserRow, input: NewTrip): Promise<CreatedTrip> {
+    const joinCode = await this.uniqueJoinCode();
+    return this.db.transaction(async (tx) => {
+      const tripId = randomUUID();
+      const [trip] = await tx
+        .insert(trips)
+        .values({
+          id: tripId,
+          name: input.name,
+          originLabel: input.originLabel,
+          destinationLabel: input.destinationLabel,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          currency: input.currency,
+          timezone: input.timezone,
+          joinCode,
+          isDemo: input.isDemo ?? false,
+          createdByUserId: user.id,
+        })
+        .returning();
+      const member = await this.members.insert(
+        trip,
+        {
+          userId: user.id,
+          displayName: user.name,
+          role: 'ADMIN',
+          activeFrom: startOfLocalDay(input.startDate, input.timezone),
+          color: MEMBER_COLORS[0],
+        },
+        tx,
+      );
+      const originKey = keyBetween(null, null);
+      const [origin] = await tx
+        .insert(stops)
+        .values({ id: randomUUID(), tripId, name: input.originLabel, orderKey: originKey, pinned: 'ORIGIN' })
+        .returning();
+      const [destination] = await tx
+        .insert(stops)
+        .values({ id: randomUUID(), tripId, name: input.destinationLabel, orderKey: keyBetween(originKey, null), pinned: 'DESTINATION' })
+        .returning();
+      return { trip, member, origin, destination };
+    });
+  }
+
+  async snapshotFor(tripId: string, userId: string): Promise<TripSnapshot> {
+    const { member } = await this.access.membership(tripId, userId);
+    return this.snapshots.snapshot(tripId, member.id);
+  }
+
+  async reportFor(tripId: string, userId: string): Promise<TripReport> {
+    await this.access.membership(tripId, userId);
+    return this.snapshots.report(tripId);
+  }
+
+  async update(tripId: string, userId: string, input: UpdateTripInput): Promise<TripChange> {
+    const { trip, member } = await this.access.adminMembership(tripId, userId);
+    this.access.assertOpen(trip);
+    await this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(trips)
+        .set({
+          name: input.name,
+          originLabel: input.originLabel,
+          destinationLabel: input.destinationLabel,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          timezone: input.timezone,
+          updatedAt: new Date(),
+          version: sql`${trips.version} + 1`,
+        })
+        .where(and(eq(trips.id, trip.id), eq(trips.version, input.version)))
+        .returning();
+      if (!updated) throw new ConflictError('Someone else updated the trip details. We loaded the latest version.');
+      const oldStart = startOfLocalDay(trip.startDate, trip.timezone);
+      const newStart = startOfLocalDay(input.startDate, input.timezone);
+      if (oldStart !== newStart) {
+        await tx
+          .update(memberPeriods)
+          .set({ activeFrom: new Date(newStart) })
+          .where(and(eq(memberPeriods.tripId, trip.id), eq(memberPeriods.activeFrom, new Date(oldStart))));
+      }
+      await tx
+        .update(stops)
+        .set({ name: input.originLabel, updatedAt: new Date() })
+        .where(and(eq(stops.tripId, trip.id), eq(stops.pinned, 'ORIGIN')));
+      await tx
+        .update(stops)
+        .set({ name: input.destinationLabel, updatedAt: new Date() })
+        .where(and(eq(stops.tripId, trip.id), eq(stops.pinned, 'DESTINATION')));
+      await this.activity.log(
+        { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_UPDATED', message: `${member.displayName} updated the trip details` },
+        tx,
+      );
+    });
+    return { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_UPDATED' };
+  }
+
+  async close(tripId: string, userId: string): Promise<TripChange> {
+    const { trip, member } = await this.access.adminMembership(tripId, userId);
+    if (trip.status !== 'CLOSED') {
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(trips)
+          .set({ status: 'CLOSED', closedAt: new Date(), version: sql`${trips.version} + 1` })
+          .where(eq(trips.id, trip.id));
+        await this.activity.log(
+          {
+            tripId: trip.id,
+            actorMemberId: member.id,
+            type: 'TRIP_CLOSED',
+            message: `${member.displayName} closed the trip and locked the balances`,
+          },
+          tx,
+        );
+      });
+    }
+    return { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_CLOSED' };
+  }
+
+  async reopen(tripId: string, userId: string): Promise<TripChange> {
+    const { trip, member } = await this.access.adminMembership(tripId, userId);
+    if (trip.status !== 'OPEN') {
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(trips)
+          .set({ status: 'OPEN', closedAt: null, version: sql`${trips.version} + 1` })
+          .where(eq(trips.id, trip.id));
+        await this.activity.log(
+          { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_REOPENED', message: `${member.displayName} reopened the trip` },
+          tx,
+        );
+      });
+    }
+    return { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_REOPENED' };
+  }
+
+  private async uniqueJoinCode(): Promise<string> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = JoinCode.generate();
+      const [taken] = await this.db.select({ id: trips.id }).from(trips).where(eq(trips.joinCode, code));
+      if (!taken) return code;
+    }
+    throw new Error('Could not allocate a join code');
+  }
+}

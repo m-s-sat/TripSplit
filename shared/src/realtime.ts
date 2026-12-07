@@ -1,0 +1,52 @@
+export const ACTIVITY_TYPES = [
+  'TRIP_CREATED',
+  'TRIP_UPDATED',
+  'TRIP_CLOSED',
+  'TRIP_REOPENED',
+  'MEMBER_JOINED',
+  'MEMBER_ADDED',
+  'MEMBER_UPDATED',
+  'MEMBER_LEFT',
+  'MEMBER_REJOINED',
+  'STOP_ADDED',
+  'STOP_UPDATED',
+  'STOP_MOVED',
+  'STOP_REMOVED',
+  'ROUTE_REORDERED',
+  'LEG_UPDATED',
+  'EXPENSE_ADDED',
+  'EXPENSE_UPDATED',
+  'EXPENSE_DELETED',
+  'EXPENSE_RESTORED',
+  'TRANSFER_RECORDED',
+  'TRANSFER_DELETED',
+] as const;
+
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+export interface TripChangedEvent {
+  tripId: string;
+  type: ActivityType;
+  actorMemberId: string | null;
+  at: string;
+}
+
+export interface PresenceEvent {
+  tripId: string;
+  memberIds: string[];
+}
+
+export interface WatchAck {
+  ok: boolean;
+  error?: string;
+}
+
+export interface ServerToClientEvents {
+  'trip:changed': (event: TripChangedEvent) => void;
+  presence: (event: PresenceEvent) => void;
+}
+
+export interface ClientToServerEvents {
+  'trip:watch': (tripId: string, ack: (result: WatchAck) => void) => void;
+  'trip:unwatch': (tripId: string) => void;
+}

@@ -1,0 +1,232 @@
+import {
+  bigint,
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import type {
+  ActivityType,
+  Category,
+  ParticipantKind,
+  Role,
+  Scope,
+  SplitType,
+  TransferMethod,
+  TravelMode,
+  TripStatus,
+} from '@tripsplit/shared';
+
+const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
+const updatedAt = () => timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
+const instant = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const money = (name: string) => bigint(name, { mode: 'number' });
+
+export const users = pgTable('users', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  upiId: text('upi_id'),
+  isDemo: boolean('is_demo').notNull().default(false),
+  createdAt: createdAt(),
+});
+
+export const trips = pgTable(
+  'trips',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    originLabel: text('origin_label').notNull(),
+    destinationLabel: text('destination_label').notNull(),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    endDate: date('end_date', { mode: 'string' }).notNull(),
+    currency: text('currency').notNull(),
+    timezone: text('timezone').notNull(),
+    joinCode: text('join_code').notNull(),
+    status: text('status').$type<TripStatus>().notNull().default('OPEN'),
+    closedAt: instant('closed_at'),
+    isDemo: boolean('is_demo').notNull().default(false),
+    createdByUserId: text('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [uniqueIndex('trips_join_code_idx').on(t.joinCode), index('trips_demo_idx').on(t.isDemo, t.updatedAt)],
+);
+
+export const members = pgTable(
+  'members',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    displayName: text('display_name').notNull(),
+    role: text('role').$type<Role>().notNull().default('MEMBER'),
+    color: text('color').notNull(),
+    joinedAt: createdAt(),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [uniqueIndex('members_trip_user_idx').on(t.tripId, t.userId), index('members_user_idx').on(t.userId)],
+);
+
+export const memberPeriods = pgTable(
+  'member_periods',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    activeFrom: instant('active_from').notNull(),
+    activeUntil: instant('active_until'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('member_periods_trip_idx').on(t.tripId), index('member_periods_member_idx').on(t.memberId)],
+);
+
+export const stops = pgTable(
+  'stops',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    orderKey: text('order_key').notNull(),
+    pinned: text('pinned').$type<'ORIGIN' | 'DESTINATION'>(),
+    arriveAt: instant('arrive_at'),
+    departAt: instant('depart_at'),
+    stayMinutes: integer('stay_minutes'),
+    notes: text('notes').notNull().default(''),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: instant('deleted_at'),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [index('stops_trip_idx').on(t.tripId)],
+);
+
+export const legs = pgTable(
+  'legs',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    fromStopId: text('from_stop_id')
+      .notNull()
+      .references(() => stops.id, { onDelete: 'cascade' }),
+    toStopId: text('to_stop_id')
+      .notNull()
+      .references(() => stops.id, { onDelete: 'cascade' }),
+    mode: text('mode').$type<TravelMode>().notNull(),
+    notes: text('notes').notNull().default(''),
+    updatedAt: updatedAt(),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [uniqueIndex('legs_pair_idx').on(t.tripId, t.fromStopId, t.toStopId)],
+);
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    amountMinor: money('amount_minor').notNull(),
+    category: text('category').$type<Category>().notNull(),
+    occurredAt: instant('occurred_at').notNull(),
+    paidByMemberId: text('paid_by_member_id')
+      .notNull()
+      .references(() => members.id),
+    splitType: text('split_type').$type<SplitType>().notNull(),
+    scope: text('scope').$type<Scope>().notNull(),
+    isFixed: boolean('is_fixed').notNull().default(false),
+    stopId: text('stop_id').references(() => stops.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    createdByMemberId: text('created_by_member_id').references(() => members.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: instant('deleted_at'),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [index('expenses_trip_idx').on(t.tripId, t.occurredAt)],
+);
+
+export const expenseParticipants = pgTable(
+  'expense_participants',
+  {
+    expenseId: text('expense_id')
+      .notNull()
+      .references(() => expenses.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<ParticipantKind>().notNull(),
+    exactMinor: money('exact_minor'),
+    weight: integer('weight'),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.memberId] })],
+);
+
+export const transfers = pgTable(
+  'transfers',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    fromMemberId: text('from_member_id')
+      .notNull()
+      .references(() => members.id),
+    toMemberId: text('to_member_id')
+      .notNull()
+      .references(() => members.id),
+    amountMinor: money('amount_minor').notNull(),
+    method: text('method').$type<TransferMethod>().notNull(),
+    paidAt: instant('paid_at').notNull(),
+    createdByMemberId: text('created_by_member_id').references(() => members.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    deletedAt: instant('deleted_at'),
+  },
+  (t) => [index('transfers_trip_idx').on(t.tripId)],
+);
+
+export const activity = pgTable(
+  'activity',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    actorMemberId: text('actor_member_id').references(() => members.id, { onDelete: 'set null' }),
+    type: text('type').$type<ActivityType>().notNull(),
+    message: text('message').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('activity_trip_idx').on(t.tripId, t.createdAt)],
+);
+
+export type UserRow = typeof users.$inferSelect;
+export type TripRow = typeof trips.$inferSelect;
+export type MemberRow = typeof members.$inferSelect;
+export type PeriodRow = typeof memberPeriods.$inferSelect;
+export type StopRow = typeof stops.$inferSelect;
+export type LegRow = typeof legs.$inferSelect;
+export type ExpenseRow = typeof expenses.$inferSelect;
+export type ParticipantRow = typeof expenseParticipants.$inferSelect;
+export type TransferRow = typeof transfers.$inferSelect;
+export type ActivityRow = typeof activity.$inferSelect;
