@@ -78,7 +78,7 @@ export function Sheet({ open, onClose, title, description, children, footer, siz
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-5">{children}</div>
+        <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pb-5">{children}</div>
         {footer ? <div className="border-t border-line bg-paper px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div> : null}
       </div>
     </div>,

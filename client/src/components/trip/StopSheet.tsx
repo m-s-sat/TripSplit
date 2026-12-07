@@ -149,7 +149,7 @@ function StopForm({ target, onDone }: { target: StopTarget; onDone: () => void }
         ) : null}
       </div>
 
-      <div className="grid grid-cols-[1fr_auto] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
         <SelectField label="Arrive" value={draft.arriveDate} onChange={(e) => set('arriveDate', e.target.value)} error={errors.arriveAt}>
           <option value="">Not set</option>
           {days.map((d) => (
@@ -167,7 +167,7 @@ function StopForm({ target, onDone }: { target: StopTarget; onDone: () => void }
           className="w-32"
         />
       </div>
-      <div className="grid grid-cols-[1fr_auto] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
         <SelectField label="Leave" value={draft.departDate} onChange={(e) => set('departDate', e.target.value)} error={errors.departAt}>
           <option value="">Not set</option>
           {days.map((d) => (

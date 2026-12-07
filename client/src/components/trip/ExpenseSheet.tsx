@@ -266,12 +266,12 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
         </div>
       }
     >
-      <div className="grid gap-5">
-        <div className="rounded-[22px] bg-white px-4 pb-4 pt-3 shadow-[var(--shadow-card)]">
+      <div className="grid min-w-0 grid-cols-1 gap-5">
+        <div className="min-w-0 rounded-[22px] bg-white px-4 pb-4 pt-3 shadow-[var(--shadow-card)]">
           <label htmlFor="amount" className="text-[12px] font-bold uppercase tracking-[0.1em] text-muted">
             Amount
           </label>
-          <div className="mt-1 flex items-baseline gap-2">
+          <div className="mt-1 flex min-w-0 items-baseline gap-2">
             <span className="text-2xl font-bold text-faint">{trip.currency}</span>
             <input
               id="amount"
@@ -280,7 +280,7 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
               value={draft.amount}
               onChange={(e) => set('amount', e.target.value.replace(/[^\d.,]/g, ''))}
               placeholder="0"
-              className="w-full bg-transparent text-[40px] font-extrabold tracking-tight placeholder:text-line focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-[40px] font-extrabold tracking-tight placeholder:text-line focus:outline-none"
               aria-describedby="amount-hint"
             />
           </div>
@@ -292,7 +292,11 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
             maxLength={80}
             className="mt-2 h-11 w-full rounded-xl bg-paper px-3 text-[15px] font-medium placeholder:text-faint focus:outline-none focus:ring-4 focus:ring-brand/10"
           />
-          <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1" role="group" aria-label="Category">
+          <div
+            className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+            role="group"
+            aria-label="Category"
+          >
             {CATEGORIES.map((category) => {
               const Icon = CATEGORY_ICONS[category];
               return (
@@ -313,9 +317,9 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
           </p>
         </div>
 
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="mb-2 text-[13px] font-semibold text-ink-soft">Paid by</legend>
-          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
             {snapshot.members.map((m) => (
               <Chip key={m.id} selected={draft.paidBy === m.id} color={m.color} onClick={() => set('paidBy', m.id)}>
                 <Avatar name={m.displayName} color={m.color} size={20} />
@@ -325,9 +329,9 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
           </div>
         </fieldset>
 
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="mb-2 text-[13px] font-semibold text-ink-soft">When</legend>
-          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 sm:mx-0 sm:max-h-[124px] sm:flex-wrap sm:overflow-x-hidden sm:overflow-y-auto sm:px-0">
             {days.map((d) => (
               <Chip key={d.date} selected={draft.date === d.date} onClick={() => set('date', d.date)} color="var(--color-brand)">
                 {d.label}
@@ -341,19 +345,19 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
               aria-label="Date"
               value={draft.date}
               onChange={(e) => e.target.value && set('date', e.target.value)}
-              className="h-11 rounded-xl border border-line bg-white px-3 text-sm focus:border-brand focus:outline-none"
+              className="h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-sm focus:border-brand focus:outline-none"
             />
             <input
               type="time"
               aria-label="Time"
               value={draft.time}
               onChange={(e) => set('time', e.target.value)}
-              className="h-11 rounded-xl border border-line bg-white px-3 text-sm focus:border-brand focus:outline-none"
+              className="h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-sm focus:border-brand focus:outline-none"
             />
           </div>
         </fieldset>
 
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="mb-2 text-[13px] font-semibold text-ink-soft">Split between</legend>
           <div className="grid grid-cols-2 rounded-2xl bg-ink/5 p-1" role="radiogroup" aria-label="Who shares this">
             {(['ALL', 'CUSTOM'] as const).map((mode) => (
@@ -373,7 +377,7 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
             ))}
           </div>
           {draft.mode === 'CUSTOM' ? (
-            <div className="mt-3 flex gap-2" role="radiogroup" aria-label="How to split">
+            <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="How to split">
               {(['EQUAL', 'SHARES', 'EXACT'] as const).map((type) => (
                 <Chip key={type} selected={draft.splitType === type} onClick={() => set('splitType', type)} color="var(--color-brand)">
                   {type === 'EQUAL' ? 'Equally' : type === 'SHARES' ? 'By shares' : 'Exact amounts'}
@@ -389,10 +393,14 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
           <ul className="mt-3 divide-y divide-line overflow-hidden rounded-[20px] bg-white shadow-[var(--shadow-card)]">
             {snapshot.members.map((m) => {
               const share = resolved?.shares[m.id];
-              const included = share !== undefined;
               const activeThen = isActiveAt(m, instant);
               const inCustom = draft.selected.includes(m.id);
               const forced = draft.forced.includes(m.id);
+              const eligible =
+                draft.mode === 'ALL'
+                  ? !draft.excluded.includes(m.id) && (activeThen || forced)
+                  : inCustom && (activeThen || forced || draft.isFixed);
+              const included = resolved ? share !== undefined : eligible;
               return (
                 <li key={m.id} className="flex items-center gap-3 px-3 py-2.5">
                   {draft.mode === 'CUSTOM' ? (
@@ -469,7 +477,7 @@ function ExpenseForm({ onClose, expense }: { onClose: () => void; expense?: Expe
                     />
                   ) : (
                     <span className={cn('text-sm font-bold tabular-nums', !included && 'text-faint')}>
-                      {included ? formatMoney(share ?? 0, trip.currency) : formatMoney(0, trip.currency)}
+                      {resolved ? formatMoney(included ? (share ?? 0) : 0, trip.currency) : null}
                     </span>
                   )}
                 </li>
