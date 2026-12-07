@@ -96,7 +96,7 @@ Migrations run automatically when the API starts.
 
 **Database.** Create a free Postgres database on Neon and copy its connection string.
 
-**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build and start commands, the health check and a generated `JWT_SECRET`. Fill in `DATABASE_URL` with the Neon string and `CORS_ORIGINS` with the app URL once it exists.
+**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build command (`npm ci --include=dev && npm run build -w backend`), the start command, the health check and a generated `JWT_SECRET`. Fill in `DATABASE_URL` with the Neon string and `CORS_ORIGINS` with the app URL once it exists.
 
 **App on Vercel.** Import the repository, set the root directory to `client`, keep the Next.js preset, and set `NEXT_PUBLIC_API_URL` to the Render URL. Vercel installs the npm workspaces from the repository root.
 

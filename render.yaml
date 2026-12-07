@@ -3,8 +3,8 @@ services:
     name: tripsplit-api
     runtime: node
     plan: free
-    region: singapore
-    buildCommand: npm ci && npm run build -w backend
+    region: virginia
+    buildCommand: npm ci --include=dev && npm run build -w backend
     startCommand: npm run start -w backend
     healthCheckPath: /api/health
     envVars:
