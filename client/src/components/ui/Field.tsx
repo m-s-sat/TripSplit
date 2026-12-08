@@ -4,6 +4,13 @@ import { cn } from '@/lib/cn';
 const control =
   'w-full rounded-2xl border border-line bg-white px-4 text-[15px] text-ink placeholder:text-faint transition focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 disabled:bg-paper';
 
+function fieldAria(id: string, error?: string, hint?: ReactNode) {
+  return {
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
+  };
+}
+
 interface FieldShellProps {
   id: string;
   label: string;
@@ -24,7 +31,9 @@ function FieldShell({ id, label, hint, error, children }: FieldShellProps) {
           {error}
         </p>
       ) : hint ? (
-        <p className="text-[13px] text-muted">{hint}</p>
+        <p id={`${id}-hint`} className="text-[13px] text-muted">
+          {hint}
+        </p>
       ) : null}
     </div>
   );
@@ -47,8 +56,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
       <input
         ref={ref}
         id={fieldId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${fieldId}-error` : undefined}
+        {...fieldAria(fieldId, error, hint)}
         className={cn(control, 'h-12', error && 'border-owes', className)}
         {...rest}
       />
@@ -67,7 +75,12 @@ export function SelectField({ label, hint, error, className, id, children, ...re
   const fieldId = id ?? auto;
   return (
     <FieldShell id={fieldId} label={label} hint={hint} error={error}>
-      <select id={fieldId} className={cn(control, 'h-12 appearance-none bg-[length:16px] pr-10', className)} {...rest}>
+      <select
+        id={fieldId}
+        {...fieldAria(fieldId, error, hint)}
+        className={cn(control, 'h-12 appearance-none bg-[length:16px] pr-10', error && 'border-owes', className)}
+        {...rest}
+      >
         {children}
       </select>
     </FieldShell>
@@ -85,7 +98,12 @@ export function TextAreaField({ label, hint, error, className, id, ...rest }: Te
   const fieldId = id ?? auto;
   return (
     <FieldShell id={fieldId} label={label} hint={hint} error={error}>
-      <textarea id={fieldId} className={cn(control, 'min-h-20 py-3', className)} {...rest} />
+      <textarea
+        id={fieldId}
+        {...fieldAria(fieldId, error, hint)}
+        className={cn(control, 'min-h-20 py-3', error && 'border-owes', className)}
+        {...rest}
+      />
     </FieldShell>
   );
 }

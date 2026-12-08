@@ -29,7 +29,7 @@ export class ValidationError extends HttpError {
   static fromZod(error: z.ZodError): ValidationError {
     const fields: Record<string, string> = {};
     for (const issue of error.issues) {
-      const key = issue.path.join('.') || 'form';
+      const key = issue.path.map(String).join('.') || 'form';
       if (!(key in fields)) fields[key] = issue.message;
     }
     return new ValidationError(error.issues[0]?.message ?? 'Invalid request', fields);

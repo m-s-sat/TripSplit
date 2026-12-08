@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { formatMoney, type CreateExpenseInput, type ParticipantInput, type UpdateExpenseInput } from '@tripsplit/shared';
-import { BadRequestError, ConflictError, NotFoundError } from '../core/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors';
 import type { Db } from '../db/client';
-import { expenseParticipants, expenses, members } from '../db/schema';
+import { expenseParticipants, expenses, members, type MemberRow } from '../db/schema';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
 import type { RouteService } from './route.service';
@@ -35,6 +35,7 @@ export class ExpenseService {
       if (existing && existing.tripId !== trip.id) throw new ConflictError('That expense ID is already in use');
       if (existing) return { kind: 'replayed', tripId: trip.id, memberId: member.id };
     }
+    this.assertMayForce(member, input.participants, new Set());
     this.access.assertOpen(trip);
     await this.validateRefs(trip.id, input);
     const id = input.id ?? randomUUID();
@@ -107,6 +108,13 @@ export class ExpenseService {
         if (!current) throw new NotFoundError('This expense was deleted');
         throw new ConflictError('Someone else edited this expense just now. We loaded their version.');
       }
+      if (member.role !== 'ADMIN') {
+        const existing = await tx
+          .select({ memberId: expenseParticipants.memberId })
+          .from(expenseParticipants)
+          .where(and(eq(expenseParticipants.expenseId, expenseId), eq(expenseParticipants.kind, 'FORCED_IN')));
+        this.assertMayForce(member, input.participants, new Set(existing.map((row) => row.memberId)));
+      }
       await tx.delete(expenseParticipants).where(eq(expenseParticipants.expenseId, expenseId));
       await this.writeParticipants(tx, expenseId, input.participants);
       await this.activity.log(
@@ -154,6 +162,13 @@ export class ExpenseService {
       );
     });
     return { tripId: trip.id, actorMemberId: member.id, type: 'EXPENSE_RESTORED' };
+  }
+
+  private assertMayForce(actor: MemberRow, participants: ParticipantInput[], alreadyForced: ReadonlySet<string>): void {
+    if (actor.role === 'ADMIN') return;
+    if (participants.some((p) => p.kind === 'FORCED_IN' && !alreadyForced.has(p.memberId))) {
+      throw new ForbiddenError('Only a trip admin can include someone outside their dates');
+    }
   }
 
   private async validateRefs(tripId: string, input: ExpenseRefs): Promise<void> {

@@ -1,47 +1,45 @@
 'use client';
 
 import { useMemo, useState, type FormEvent } from 'react';
-import { MapPin } from 'lucide-react';
-import { createStopSchema, localDateOf, localTimeOf, zonedTimeToIso, type StopDto } from '@tripsplit/shared';
 import { Button } from '@/components/ui/Button';
-import { SelectField, TextAreaField, TextField } from '@/components/ui/Field';
+import { TextAreaField, TextField } from '@/components/ui/Field';
 import { Sheet } from '@/components/ui/Sheet';
-import { issuesToFields } from '@/lib/forms';
-import { findPlace, searchPlaces, type Place } from '@/lib/places';
+import { searchPlaces, type Place } from '@/lib/places';
 import { useTripMutation } from '@/lib/queries';
 import { api } from '@/lib/session';
 import { tripDays } from '@/lib/trip';
+import { DayTimeFields } from './stop/DayTimeFields';
+import {
+  draftOf,
+  instantOf,
+  payloadOf,
+  stopErrorsOf,
+  type StopDraft,
+  type StopErrors,
+  type StopPayload,
+  type StopTarget,
+} from './stop/draft';
+import { PlaceSuggestions } from './stop/PlaceSuggestions';
+import { StayFields } from './stop/StayFields';
+import { stayMinutesOf } from './stop/stay';
 import { useTripView } from './TripContext';
 
-export interface StopTarget {
-  stop: StopDto | null;
-  afterStopId: string | null;
-  beforeStopId: string | null;
+export type { StopTarget } from './stop/draft';
+
+const SUGGESTION_LIMIT = 5;
+const BLUR_CLOSE_DELAY_MS = 120;
+
+interface StopSheetProps {
+  target: StopTarget | null;
+  onClose: () => void;
 }
 
-interface Draft {
-  name: string;
-  place: Place | null;
-  arriveDate: string;
-  arriveTime: string;
-  departDate: string;
-  departTime: string;
-  notes: string;
+interface StopFormProps {
+  target: StopTarget;
+  onDone: () => void;
 }
 
-function draftOf(stop: StopDto | null, timeZone: string): Draft {
-  return {
-    name: stop?.name ?? '',
-    place: stop && stop.lat !== null && stop.lng !== null ? { name: stop.name, region: '', lat: stop.lat, lng: stop.lng } : null,
-    arriveDate: stop?.arriveAt ? localDateOf(stop.arriveAt, timeZone) : '',
-    arriveTime: stop?.arriveAt ? localTimeOf(stop.arriveAt, timeZone) : '',
-    departDate: stop?.departAt ? localDateOf(stop.departAt, timeZone) : '',
-    departTime: stop?.departAt ? localTimeOf(stop.departAt, timeZone) : '',
-    notes: stop?.notes ?? '',
-  };
-}
-
-export function StopSheet({ target, onClose }: { target: StopTarget | null; onClose: () => void }) {
+export function StopSheet({ target, onClose }: StopSheetProps) {
   return (
     <Sheet
       open={target !== null}
@@ -56,30 +54,31 @@ export function StopSheet({ target, onClose }: { target: StopTarget | null; onCl
   );
 }
 
-function StopForm({ target, onDone }: { target: StopTarget; onDone: () => void }) {
+function StopForm({ target, onDone }: StopFormProps) {
   const { snapshot, tripId } = useTripView();
   const { trip } = snapshot;
   const days = useMemo(() => tripDays(trip), [trip]);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(target.stop, trip.timezone));
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState<StopDraft>(() => draftOf(target.stop, trip.timezone));
+  const [errors, setErrors] = useState<StopErrors>({});
   const [focused, setFocused] = useState(false);
   const suggestions = useMemo(
-    () => (focused ? searchPlaces(draft.name, 5).filter((p) => p.name !== draft.name) : []),
+    () => (focused ? searchPlaces(draft.name, SUGGESTION_LIMIT).filter((p) => p.name !== draft.name) : []),
     [draft.name, focused],
   );
 
   const save = useTripMutation(
     tripId,
-    (payload: { name: string; lat: number | null; lng: number | null; arriveAt: string | null; departAt: string | null; notes: string }) =>
+    (payload: StopPayload) =>
       target.stop
         ? api.updateStop(tripId, target.stop.id, { ...payload, version: target.stop.version })
         : api.addStop(tripId, { ...payload, afterStopId: target.afterStopId, beforeStopId: target.beforeStopId }),
     { success: target.stop ? 'Stop updated' : 'Stop added' },
   );
 
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const set = <K extends keyof StopDraft>(key: K, value: StopDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
-  const instant = (date: string, time: string): string | null => (date ? zonedTimeToIso(date, time || '12:00', trip.timezone) : null);
+  const arriveAt = instantOf(draft.arriveDate, draft.arriveTime, trip.timezone);
+  const departAt = instantOf(draft.departDate, draft.departTime, trip.timezone);
 
   const pick = (place: Place) => {
     setDraft((d) => ({ ...d, name: place.name, place }));
@@ -88,21 +87,8 @@ function StopForm({ target, onDone }: { target: StopTarget; onDone: () => void }
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const typed = draft.name.trim();
-    const place = draft.place && draft.place.name === typed ? draft.place : findPlace(typed);
-    const payload = {
-      name: typed,
-      lat: place?.lat ?? null,
-      lng: place?.lng ?? null,
-      arriveAt: instant(draft.arriveDate, draft.arriveTime),
-      departAt: instant(draft.departDate, draft.departTime),
-      notes: draft.notes,
-    };
-    const parsed = createStopSchema.safeParse(payload);
-    const next = parsed.success ? {} : issuesToFields(parsed.error.issues);
-    if (payload.arriveAt && payload.departAt && Date.parse(payload.departAt) < Date.parse(payload.arriveAt)) {
-      next.departAt = 'Leave after you arrive';
-    }
+    const payload = payloadOf(draft, arriveAt, departAt);
+    const next = stopErrorsOf(payload);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     save.mutate(payload, { onSuccess: onDone });
@@ -116,75 +102,44 @@ function StopForm({ target, onDone }: { target: StopTarget; onDone: () => void }
           value={draft.name}
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value, place: d.place?.name === e.target.value ? d.place : null }))}
           onFocus={() => setFocused(true)}
-          onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+          onBlur={() => window.setTimeout(() => setFocused(false), BLUR_CLOSE_DELAY_MS)}
           placeholder="Search a city or type any place"
           autoComplete="off"
           error={errors.name}
           hint={draft.place ? 'Distance and travel time will be estimated' : 'Pick a suggestion to get distances'}
           data-autofocus
         />
-        {suggestions.length > 0 ? (
-          <ul
-            className="absolute inset-x-0 top-[78px] z-10 overflow-hidden rounded-2xl border border-line bg-white shadow-lg"
-            role="listbox"
-            aria-label="Place suggestions"
-          >
-            {suggestions.map((place) => (
-              <li key={place.name}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(place)}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-paper"
-                >
-                  <MapPin className="size-4 text-brand" aria-hidden />
-                  <span className="flex-1 text-[14px] font-semibold">{place.name}</span>
-                  <span className="text-[12px] text-faint">{place.region}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {suggestions.length > 0 ? <PlaceSuggestions places={suggestions} onPick={pick} /> : null}
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-        <SelectField label="Arrive" value={draft.arriveDate} onChange={(e) => set('arriveDate', e.target.value)} error={errors.arriveAt}>
-          <option value="">Not set</option>
-          {days.map((d) => (
-            <option key={d.date} value={d.date}>
-              {d.label}, {d.short}
-            </option>
-          ))}
-        </SelectField>
-        <TextField
-          label="Time"
-          type="time"
-          value={draft.arriveTime}
-          onChange={(e) => set('arriveTime', e.target.value)}
-          disabled={!draft.arriveDate}
-          className="w-32"
-        />
-      </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-        <SelectField label="Leave" value={draft.departDate} onChange={(e) => set('departDate', e.target.value)} error={errors.departAt}>
-          <option value="">Not set</option>
-          {days.map((d) => (
-            <option key={d.date} value={d.date}>
-              {d.label}, {d.short}
-            </option>
-          ))}
-        </SelectField>
-        <TextField
-          label="Time"
-          type="time"
-          value={draft.departTime}
-          onChange={(e) => set('departTime', e.target.value)}
-          disabled={!draft.departDate}
-          className="w-32"
-        />
-      </div>
+      <DayTimeFields
+        dayLabel="Arrive"
+        timeLabel="Arrival time"
+        days={days}
+        date={draft.arriveDate}
+        time={draft.arriveTime}
+        error={errors.arriveAt}
+        onDateChange={(value) => set('arriveDate', value)}
+        onTimeChange={(value) => set('arriveTime', value)}
+      />
+      <DayTimeFields
+        dayLabel="Leave"
+        timeLabel="Leaving time"
+        days={days}
+        date={draft.departDate}
+        time={draft.departTime}
+        error={errors.departAt}
+        onDateChange={(value) => set('departDate', value)}
+        onTimeChange={(value) => set('departTime', value)}
+      />
+      <StayFields
+        hours={draft.stayHours}
+        minutes={draft.stayMins}
+        onHoursChange={(value) => set('stayHours', value)}
+        onMinutesChange={(value) => set('stayMins', value)}
+        error={errors.stayMinutes}
+        fallback={stayMinutesOf({ stayMinutes: null, arriveAt, departAt })}
+      />
       <TextAreaField
         label="Notes"
         value={draft.notes}

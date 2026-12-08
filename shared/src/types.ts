@@ -5,7 +5,7 @@ export type Category = (typeof CATEGORIES)[number];
 
 export const CATEGORY_INFO: Record<Category, { label: string; color: string }> = {
   STAY: { label: 'Stay', color: '#4338CA' },
-  FOOD: { label: 'Food', color: '#EA580C' },
+  FOOD: { label: 'Food', color: '#C2410C' },
   TRANSPORT: { label: 'Transport', color: '#0E7490' },
   ACTIVITIES: { label: 'Activities', color: '#7C3AED' },
   SHOPPING: { label: 'Shopping', color: '#BE185D' },
@@ -33,18 +33,7 @@ export type TravelMode = (typeof TRAVEL_MODES)[number];
 export const TRANSFER_METHODS = ['UPI', 'CASH', 'OTHER'] as const;
 export type TransferMethod = (typeof TRANSFER_METHODS)[number];
 
-export const MEMBER_COLORS = [
-  '#4338CA',
-  '#BE185D',
-  '#0E7490',
-  '#B45309',
-  '#7C3AED',
-  '#15803D',
-  '#C2410C',
-  '#0F766E',
-  '#9333EA',
-  '#1D4ED8',
-];
+export const MEMBER_COLORS = ['#4338CA', '#BE185D', '#0E7490', '#B45309', '#7C3AED', '#15803D', '#C2410C', '#0F766E', '#9333EA', '#1D4ED8'];
 
 export interface ParticipantInput {
   memberId: string;
@@ -87,6 +76,7 @@ export interface MemberDto {
   joinedAt: string;
   upiId: string | null;
   periods: PeriodDto[];
+  version: number;
 }
 
 export interface TripDto {

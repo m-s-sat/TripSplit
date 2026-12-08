@@ -11,12 +11,7 @@ export interface ResolvedExpense {
   valid: boolean;
 }
 
-export function resolveExpense(
-  expense: ExpenseCore,
-  memberIds: string[],
-  activity: ActivityIndex,
-  window?: TripWindow,
-): ResolvedExpense {
+export function resolveExpense(expense: ExpenseCore, memberIds: string[], activity: ActivityIndex, window?: TripWindow): ResolvedExpense {
   const instant = clampToWindow(Date.parse(expense.occurredAt), window);
   const known = new Set(memberIds);
   const rows = expense.participants.filter((p) => known.has(p.memberId));
@@ -32,9 +27,7 @@ export function resolveExpense(
       if (value > 0) shares[row.memberId] = (shares[row.memberId] ?? 0) + value;
     }
     const total = sumValues(shares);
-    const inactive = Object.keys(shares).filter(
-      (id) => !activity.isActive(id, instant) && !forced.includes(id),
-    );
+    const inactive = Object.keys(shares).filter((id) => !activity.isActive(id, instant) && !forced.includes(id));
     const mismatch = total !== expense.amountMinor;
     return {
       shares: mismatch ? {} : shares,

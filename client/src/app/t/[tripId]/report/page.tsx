@@ -90,10 +90,18 @@ export default function ReportPage() {
               <table className="w-full text-left text-[13px]">
                 <thead>
                   <tr className="text-[11px] uppercase tracking-wide text-muted">
-                    <th className="px-4 pb-2 pt-3 font-semibold">Person</th>
-                    <th className="px-2 pb-2 pt-3 text-right font-semibold">Paid</th>
-                    <th className="px-2 pb-2 pt-3 text-right font-semibold">Share</th>
-                    <th className="px-4 pb-2 pt-3 text-right font-semibold">Net</th>
+                    <th scope="col" className="px-4 pb-2 pt-3 font-semibold">
+                      Person
+                    </th>
+                    <th scope="col" className="px-2 pb-2 pt-3 text-right font-semibold">
+                      Paid
+                    </th>
+                    <th scope="col" className="px-2 pb-2 pt-3 text-right font-semibold">
+                      Share
+                    </th>
+                    <th scope="col" className="px-4 pb-2 pt-3 text-right font-semibold">
+                      Net
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">

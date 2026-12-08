@@ -14,7 +14,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary: 'bg-brand text-white hover:bg-brand-dark shadow-[0_6px_16px_rgb(67_56_202/0.25)]',
-  accent: 'bg-saffron text-white hover:bg-[#d24e0a] shadow-[0_6px_16px_rgb(234_88_12/0.28)]',
+  accent: 'bg-saffron text-white hover:bg-[#9a3412] shadow-[0_6px_16px_rgb(194_65_12/0.28)]',
   secondary: 'bg-white text-ink border border-line hover:border-ink/20 hover:bg-[#fbfaf7]',
   ghost: 'text-ink hover:bg-ink/5',
   danger: 'bg-owes-soft text-owes hover:bg-[#fbdede]',

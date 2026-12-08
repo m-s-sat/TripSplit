@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ReceiptText, Search } from 'lucide-react';
 import { CATEGORIES, CATEGORY_INFO, formatMoney, type Category } from '@tripsplit/shared';
-import { CATEGORY_ICONS } from '@/components/trip/categories';
+import { CategoryLabel } from '@/components/trip/categories';
 import { ExpenseRow } from '@/components/trip/ExpenseRow';
 import { useTripView } from '@/components/trip/TripContext';
 import { Card, Chip, EmptyState, TwoColumn } from '@/components/ui/bits';
@@ -56,20 +56,11 @@ export default function ExpensesPage() {
             <Chip selected={mineOnly} onClick={() => setMineOnly((v) => !v)} color="var(--color-brand)">
               Involving me
             </Chip>
-            {CATEGORIES.map((c) => {
-              const Icon = CATEGORY_ICONS[c];
-              return (
-                <Chip
-                  key={c}
-                  selected={category === c}
-                  color={CATEGORY_INFO[c].color}
-                  onClick={() => setCategory(category === c ? null : c)}
-                >
-                  <Icon className="size-3.5" aria-hidden />
-                  {CATEGORY_INFO[c].label}
-                </Chip>
-              );
-            })}
+            {CATEGORIES.map((c) => (
+              <Chip key={c} selected={category === c} color={CATEGORY_INFO[c].color} onClick={() => setCategory(category === c ? null : c)}>
+                <CategoryLabel category={c} />
+              </Chip>
+            ))}
           </div>
           <Card className="mt-3 hidden xl:block">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">

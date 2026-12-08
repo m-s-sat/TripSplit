@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   MEMBER_COLORS,
   keyBetween,
@@ -140,10 +140,22 @@ export class TripService {
       const oldStart = startOfLocalDay(trip.startDate, trip.timezone);
       const newStart = startOfLocalDay(input.startDate, input.timezone);
       if (oldStart !== newStart) {
-        await tx
+        const moved = await tx
           .update(memberPeriods)
           .set({ activeFrom: new Date(newStart) })
-          .where(and(eq(memberPeriods.tripId, trip.id), eq(memberPeriods.activeFrom, new Date(oldStart))));
+          .where(and(eq(memberPeriods.tripId, trip.id), eq(memberPeriods.activeFrom, new Date(oldStart))))
+          .returning({ memberId: memberPeriods.memberId });
+        if (moved.length > 0) {
+          await tx
+            .update(members)
+            .set({ version: sql`${members.version} + 1` })
+            .where(
+              inArray(
+                members.id,
+                moved.map((row) => row.memberId),
+              ),
+            );
+        }
       }
       await tx
         .update(stops)

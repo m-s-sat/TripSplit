@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -26,6 +27,7 @@ export function createApp(container: Container): Express {
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigins ?? true, maxAge: 600 }));
+  app.use(compression());
   app.use(express.json({ limit: '200kb' }));
   app.use(authenticate(container.tokens));
 

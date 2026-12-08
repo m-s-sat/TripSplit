@@ -53,6 +53,7 @@ export function toMemberDto(row: MemberRow, periods: PeriodRow[], upiId: string 
       .filter((p) => p.memberId === row.id)
       .sort((a, b) => a.activeFrom.getTime() - b.activeFrom.getTime())
       .map((p) => ({ id: p.id, activeFrom: iso(p.activeFrom), activeUntil: isoOrNull(p.activeUntil) })),
+    version: row.version,
   };
 }
 

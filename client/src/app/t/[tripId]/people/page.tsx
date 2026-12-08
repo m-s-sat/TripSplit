@@ -22,7 +22,7 @@ export default function PeoplePage() {
   const { trip } = snapshot;
   const [editing, setEditing] = useState<MemberDto | null>(null);
   const [adding, setAdding] = useState(false);
-  const now = Date.now();
+  const [now] = useState(() => Date.now());
   const span = tripWindow(trip.startDate, trip.endDate, trip.timezone);
   const underway = now >= span.from && now <= span.until;
 

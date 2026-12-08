@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { MEMBER_COLORS, type ActivityType, type AddMemberInput, type Role, type UpdateMemberInput } from '@tripsplit/shared';
-import { BadRequestError, ForbiddenError } from '../core/errors';
+import { BadRequestError, ConflictError, ForbiddenError } from '../core/errors';
 import type { Db } from '../db/client';
 import { memberPeriods, members, type MemberRow, type TripRow } from '../db/schema';
 import { dayPhrase, leavingPhrase } from '../utils/phrases';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
 import type { TripChange } from './types';
+
+const STALE_MEMBER = 'Someone else edited this person just now. We loaded their version.';
 
 export interface NewMember {
   userId: string | null;
@@ -83,6 +85,7 @@ export class MemberService {
     const isAdmin = actor.role === 'ADMIN';
     if (!isSelf && !isAdmin) throw new ForbiddenError('You can only change your own details');
     if (input.role !== undefined && input.role !== target.role && !isAdmin) throw new ForbiddenError('Only admins can change roles');
+    if (target.version !== input.version) throw new ConflictError(STALE_MEMBER);
 
     const name = input.displayName ?? target.displayName;
     let type: ActivityType = 'MEMBER_UPDATED';
@@ -90,6 +93,13 @@ export class MemberService {
 
     await this.db.transaction(async (tx) => {
       if (input.role === 'MEMBER' && target.role === 'ADMIN') await this.assertAnotherAdmin(tx, trip.id);
+
+      const [updated] = await tx
+        .update(members)
+        .set({ displayName: name, role: input.role ?? target.role, version: sql`${members.version} + 1` })
+        .where(and(eq(members.id, target.id), eq(members.tripId, trip.id), eq(members.version, input.version)))
+        .returning({ id: members.id });
+      if (!updated) throw new ConflictError(STALE_MEMBER);
 
       if (input.activeFrom !== undefined || input.activeUntil !== undefined) {
         const periods = await this.periodsOf(tx, target.id);
@@ -114,17 +124,11 @@ export class MemberService {
         }
       }
 
-      if (input.displayName !== undefined || input.role !== undefined) {
-        await tx
-          .update(members)
-          .set({ displayName: name, role: input.role ?? target.role, version: sql`${members.version} + 1` })
-          .where(eq(members.id, target.id));
-        if (input.role !== undefined && input.role !== target.role) {
-          message =
-            input.role === 'ADMIN'
-              ? `${actor.displayName} made ${target.displayName} an admin`
-              : `${target.displayName} is no longer an admin`;
-        }
+      if (input.role !== undefined && input.role !== target.role) {
+        message =
+          input.role === 'ADMIN'
+            ? `${actor.displayName} made ${target.displayName} an admin`
+            : `${target.displayName} is no longer an admin`;
       }
       await this.activity.log({ tripId: trip.id, actorMemberId: actor.id, type, message }, tx);
     });
@@ -144,6 +148,10 @@ export class MemberService {
       await tx
         .insert(memberPeriods)
         .values({ id: randomUUID(), tripId: trip.id, memberId: target.id, activeFrom: from, activeUntil: null });
+      await tx
+        .update(members)
+        .set({ version: sql`${members.version} + 1` })
+        .where(eq(members.id, target.id));
       await this.activity.log(
         {
           tripId: trip.id,

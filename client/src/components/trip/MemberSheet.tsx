@@ -27,10 +27,15 @@ function lastDayBefore(iso: string, timeZone: string): string {
 }
 
 export function MemberSheet({ member, onClose }: { member: MemberDto | null; onClose: () => void }) {
-  const { me } = useTripView();
+  const { me, members } = useTripView();
+  const current = member ? (members.get(member.id) ?? member) : null;
   return (
-    <Sheet open={member !== null} onClose={onClose} title={member ? (member.id === me.id ? 'Your details' : member.displayName) : 'Person'}>
-      {member ? <MemberForm key={`${member.id}-${member.periods.length}`} member={member} onDone={onClose} /> : null}
+    <Sheet
+      open={current !== null}
+      onClose={onClose}
+      title={current ? (current.id === me.id ? 'Your details' : current.displayName) : 'Person'}
+    >
+      {current ? <MemberForm key={`${current.id}-${current.version}`} member={current} onDone={onClose} /> : null}
     </Sheet>
   );
 }
@@ -51,9 +56,13 @@ function MemberForm({ member, onDone }: { member: MemberDto; onDone: () => void 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const save = useTripMutation(tripId, (input: UpdateMemberInput) => api.updateMember(tripId, member.id, input), { success: 'Saved' });
-  const role = useTripMutation(tripId, (next: 'ADMIN' | 'MEMBER') => api.updateMember(tripId, member.id, { role: next }), {
-    success: member.role === 'ADMIN' ? 'Admin rights removed' : `${member.displayName} is now an admin`,
-  });
+  const role = useTripMutation(
+    tripId,
+    (next: 'ADMIN' | 'MEMBER') => api.updateMember(tripId, member.id, { role: next, version: member.version }),
+    {
+      success: member.role === 'ADMIN' ? 'Admin rights removed' : `${member.displayName} is now an admin`,
+    },
+  );
   const rejoin = useTripMutation(tripId, (date: string) => api.rejoinMember(tripId, member.id, dayStartIso(date, trip.timezone)), {
     success: `${member.displayName} is back on the trip`,
   });
@@ -70,11 +79,11 @@ function MemberForm({ member, onDone }: { member: MemberDto; onDone: () => void 
     if (until !== UNTIL_END && until < from) next.activeUntil = 'Leaving day must be on or after the joining day';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
-    const input: UpdateMemberInput = {};
+    const input: UpdateMemberInput = { version: member.version };
     if (trimmed !== member.displayName) input.displayName = trimmed;
     if (from !== initialFrom) input.activeFrom = dayStartIso(from, trip.timezone);
     if (until !== initialUntil) input.activeUntil = until === UNTIL_END ? null : dayAfterIso(until, trip.timezone);
-    if (Object.keys(input).length === 0) {
+    if (input.displayName === undefined && input.activeFrom === undefined && input.activeUntil === undefined) {
       onDone();
       return;
     }

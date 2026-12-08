@@ -30,10 +30,11 @@ export function PersonaSwitcher({ demo }: { demo: DemoState }) {
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5 rounded-full bg-saffron-soft py-1 pl-1 pr-2.5 text-[13px] font-semibold text-saffron"
-        aria-label={`Viewing as ${active.name}. Switch person`}
       >
         <Avatar name={active.name} color={active.color} size={24} />
+        <span className="sr-only">Viewing as </span>
         {active.name}
+        <span className="sr-only">. Switch person</span>
         <ChevronDown className="size-3.5" aria-hidden />
       </button>
       <Sheet
@@ -57,7 +58,7 @@ export function PersonaSwitcher({ demo }: { demo: DemoState }) {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 font-semibold">
                       {persona.name}
-                      {member?.role === 'ADMIN' ? <Shield className="size-3.5 text-brand" aria-label="Admin" /> : null}
+                      {member?.role === 'ADMIN' ? <Shield className="size-3.5 text-brand" role="img" aria-label="Admin" /> : null}
                     </span>
                     <span className="text-[13px] text-muted">{net === 0 ? 'Settled' : net > 0 ? 'Gets money back' : 'Owes the group'}</span>
                   </span>

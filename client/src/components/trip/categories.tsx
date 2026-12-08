@@ -10,6 +10,16 @@ export const CATEGORY_ICONS: Record<Category, LucideIcon> = {
   OTHER: ReceiptText,
 };
 
+export function CategoryLabel({ category }: { category: Category }) {
+  const Icon = CATEGORY_ICONS[category];
+  return (
+    <>
+      <Icon className="size-3.5" aria-hidden />
+      {CATEGORY_INFO[category].label}
+    </>
+  );
+}
+
 export function CategoryBadge({ category, size = 40 }: { category: Category; size?: number }) {
   const Icon = CATEGORY_ICONS[category];
   const color = CATEGORY_INFO[category].color;

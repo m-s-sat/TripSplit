@@ -8,11 +8,11 @@
   --color-card: #ffffff;
   --color-line: #e7e5df;
   --color-muted: #5b6170;
-  --color-faint: #8a8f9c;
+  --color-faint: #656a78;
   --color-brand: #4338ca;
   --color-brand-dark: #3730a3;
   --color-brand-soft: #eef0ff;
-  --color-saffron: #ea580c;
+  --color-saffron: #c2410c;
   --color-saffron-bright: #f97316;
   --color-saffron-soft: #fff1e6;
   --color-gets: #047857;
@@ -98,6 +98,28 @@ body {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
   border-radius: 10px;
+}
+
+main[tabindex='-1']:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--color-ink);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
 }
 
 input[type='date']::-webkit-calendar-picker-indicator,

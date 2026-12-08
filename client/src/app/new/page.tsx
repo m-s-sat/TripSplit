@@ -19,7 +19,7 @@ export default function NewTripPage() {
   const toast = useToast();
   const { session, ready } = useSession();
   const zone = useMemo(() => browserTimeZone(), []);
-  const today = useMemo(() => localDateOf(Date.now(), zone), [zone]);
+  const [today] = useState(() => localDateOf(Date.now(), zone));
 
   const [yourName, setYourName] = useState('');
   const [name, setName] = useState('');

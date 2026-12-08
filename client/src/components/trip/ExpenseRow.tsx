@@ -31,7 +31,7 @@ export function ExpenseRow({ expense }: { expense: ExpenseDto }) {
         <span className="flex items-center gap-1.5">
           <span className="truncate text-[15px] font-semibold">{expense.title}</span>
           {expense.needsReview ? (
-            <AlertTriangle className="size-3.5 shrink-0 text-saffron" aria-label={expense.reviewReason ?? 'Needs a look'} />
+            <AlertTriangle className="size-3.5 shrink-0 text-saffron" role="img" aria-label={expense.reviewReason ?? 'Needs a look'} />
           ) : null}
         </span>
         <span className="block truncate text-[12px] text-muted">

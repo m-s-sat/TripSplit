@@ -8,7 +8,7 @@ import { groupPlaces, optimiseOrder } from '../src/route';
 import { splitByWeights } from '../src/split';
 import { addDays, dayNumberOf, localDateOf, startOfLocalDay, zonedTimeToIso } from '../src/time';
 import { DisjointSet } from '../src/dsu';
-import { createExpenseSchema, createTripSchema } from '../src/schemas';
+import { createExpenseSchema, createTripSchema, guestAuthSchema, updateMemberSchema } from '../src/schemas';
 import { DAY } from './helpers';
 
 const memberIds = ['aman', 'riya', 'karan', 'neha'];
@@ -22,7 +22,17 @@ const periods = [
 function rajasthan(): ReportExpense[] {
   const base = { splitType: 'EQUAL' as const, scope: 'ALL' as const, isFixed: false, participants: [] };
   return [
-    { ...base, id: 'hotel', category: 'STAY', amountMinor: 900000, paidByMemberId: 'aman', occurredAt: DAY(1, 9), isFixed: true, scope: 'CUSTOM', participants: ['aman', 'riya', 'karan'].map((memberId) => ({ memberId, kind: 'SELECTED' as const })) },
+    {
+      ...base,
+      id: 'hotel',
+      category: 'STAY',
+      amountMinor: 900000,
+      paidByMemberId: 'aman',
+      occurredAt: DAY(1, 9),
+      isFixed: true,
+      scope: 'CUSTOM',
+      participants: ['aman', 'riya', 'karan'].map((memberId) => ({ memberId, kind: 'SELECTED' as const })),
+    },
     { ...base, id: 'train', category: 'TRANSPORT', amountMinor: 225000, paidByMemberId: 'karan', occurredAt: DAY(1, 7) },
     { ...base, id: 'dinner', category: 'FOOD', amountMinor: 240000, paidByMemberId: 'riya', occurredAt: DAY(2, 21) },
     { ...base, id: 'fort', category: 'ACTIVITIES', amountMinor: 150000, paidByMemberId: 'aman', occurredAt: DAY(2, 11) },
@@ -31,7 +41,16 @@ function rajasthan(): ReportExpense[] {
     { ...base, id: 'lunch', category: 'FOOD', amountMinor: 164000, paidByMemberId: 'neha', occurredAt: DAY(4, 14) },
     { ...base, id: 'bus', category: 'TRANSPORT', amountMinor: 200000, paidByMemberId: 'riya', occurredAt: DAY(5, 8) },
     { ...base, id: 'boat', category: 'ACTIVITIES', amountMinor: 160000, paidByMemberId: 'neha', occurredAt: DAY(5, 17) },
-    { ...base, id: 'scarves', category: 'SHOPPING', amountMinor: 270000, paidByMemberId: 'riya', occurredAt: DAY(6, 12), scope: 'CUSTOM', participants: ['riya', 'neha'].map((memberId) => ({ memberId, kind: 'SELECTED' as const })) },
+    {
+      ...base,
+      id: 'scarves',
+      category: 'SHOPPING',
+      amountMinor: 270000,
+      paidByMemberId: 'riya',
+      occurredAt: DAY(6, 12),
+      scope: 'CUSTOM',
+      participants: ['riya', 'neha'].map((memberId) => ({ memberId, kind: 'SELECTED' as const })),
+    },
   ];
 }
 
@@ -62,7 +81,15 @@ describe('Rajasthan sample scenario', () => {
   });
 
   it('builds the report', () => {
-    const report = buildReport({ memberIds, periods, expenses, transfers: [], startDate: '2026-12-12', endDate: '2026-12-17', timezone: 'Asia/Kolkata' });
+    const report = buildReport({
+      memberIds,
+      periods,
+      expenses,
+      transfers: [],
+      startDate: '2026-12-12',
+      endDate: '2026-12-17',
+      timezone: 'Asia/Kolkata',
+    });
     expect(report.byDay.map((d) => d.totalMinor)).toEqual([1125000, 390000, 320000, 284000, 360000, 270000]);
     expect(report.byCategory[0]).toEqual({ category: 'STAY', totalMinor: 900000 });
     expect(report.biggestCategory).toBe('STAY');
@@ -78,7 +105,13 @@ describe('Rajasthan sample scenario', () => {
   });
 
   it('recorded transfers reduce the remaining plan to nothing', () => {
-    const transfers = ledger.plan.map((t, i) => ({ id: `t${i}`, fromMemberId: t.fromMemberId, toMemberId: t.toMemberId, amountMinor: t.amountMinor, paidAt: DAY(7) }));
+    const transfers = ledger.plan.map((t, i) => ({
+      id: `t${i}`,
+      fromMemberId: t.fromMemberId,
+      toMemberId: t.toMemberId,
+      amountMinor: t.amountMinor,
+      paidAt: DAY(7),
+    }));
     const after = computeLedger({ memberIds, periods, expenses, transfers });
     expect(after.plan).toEqual([]);
     expect(Object.values(after.members).every((m) => m.net === 0)).toBe(true);
@@ -94,14 +127,35 @@ describe('splits', () => {
   it('exact split must add up', () => {
     const activity = new ActivityIndex(periods);
     const good = resolveExpense(
-      { id: 'x', amountMinor: 1000, occurredAt: DAY(4), paidByMemberId: 'aman', splitType: 'EXACT', scope: 'CUSTOM', isFixed: false, participants: [{ memberId: 'aman', kind: 'SELECTED', exactMinor: 400 }, { memberId: 'neha', kind: 'SELECTED', exactMinor: 600 }] },
+      {
+        id: 'x',
+        amountMinor: 1000,
+        occurredAt: DAY(4),
+        paidByMemberId: 'aman',
+        splitType: 'EXACT',
+        scope: 'CUSTOM',
+        isFixed: false,
+        participants: [
+          { memberId: 'aman', kind: 'SELECTED', exactMinor: 400 },
+          { memberId: 'neha', kind: 'SELECTED', exactMinor: 600 },
+        ],
+      },
       memberIds,
       activity,
     );
     expect(good.valid).toBe(true);
     expect(good.shares).toEqual({ aman: 400, neha: 600 });
     const bad = resolveExpense(
-      { id: 'y', amountMinor: 1000, occurredAt: DAY(4), paidByMemberId: 'aman', splitType: 'EXACT', scope: 'CUSTOM', isFixed: false, participants: [{ memberId: 'aman', kind: 'SELECTED', exactMinor: 400 }] },
+      {
+        id: 'y',
+        amountMinor: 1000,
+        occurredAt: DAY(4),
+        paidByMemberId: 'aman',
+        splitType: 'EXACT',
+        scope: 'CUSTOM',
+        isFixed: false,
+        participants: [{ memberId: 'aman', kind: 'SELECTED', exactMinor: 400 }],
+      },
       memberIds,
       activity,
     );
@@ -111,7 +165,19 @@ describe('splits', () => {
   it('flags exact splits that include someone who had not joined yet', () => {
     const activity = new ActivityIndex(periods);
     const result = resolveExpense(
-      { id: 'z', amountMinor: 1000, occurredAt: DAY(2), paidByMemberId: 'aman', splitType: 'EXACT', scope: 'CUSTOM', isFixed: false, participants: [{ memberId: 'aman', kind: 'SELECTED', exactMinor: 500 }, { memberId: 'neha', kind: 'SELECTED', exactMinor: 500 }] },
+      {
+        id: 'z',
+        amountMinor: 1000,
+        occurredAt: DAY(2),
+        paidByMemberId: 'aman',
+        splitType: 'EXACT',
+        scope: 'CUSTOM',
+        isFixed: false,
+        participants: [
+          { memberId: 'aman', kind: 'SELECTED', exactMinor: 500 },
+          { memberId: 'neha', kind: 'SELECTED', exactMinor: 500 },
+        ],
+      },
       memberIds,
       activity,
     );
@@ -193,9 +259,77 @@ describe('route', () => {
 
 describe('schemas', () => {
   it('validates trips and expenses', () => {
-    expect(createTripSchema.safeParse({ name: 'X', originLabel: 'A', destinationLabel: 'B', startDate: '2026-12-12', endDate: '2026-12-10', currency: 'INR', timezone: 'Asia/Kolkata' }).success).toBe(false);
-    expect(createTripSchema.safeParse({ name: 'X', originLabel: 'A', destinationLabel: 'B', startDate: '2026-12-12', endDate: '2026-12-17', currency: 'INR', timezone: 'Asia/Kolkata' }).success).toBe(true);
-    const exactBad = createExpenseSchema.safeParse({ title: 'T', amountMinor: 1000, category: 'FOOD', occurredAt: DAY(1), paidByMemberId: 'a', splitType: 'EXACT', scope: 'CUSTOM', participants: [{ memberId: 'a', kind: 'SELECTED', exactMinor: 900 }] });
+    expect(
+      createTripSchema.safeParse({
+        name: 'X',
+        originLabel: 'A',
+        destinationLabel: 'B',
+        startDate: '2026-12-12',
+        endDate: '2026-12-10',
+        currency: 'INR',
+        timezone: 'Asia/Kolkata',
+      }).success,
+    ).toBe(false);
+    expect(
+      createTripSchema.safeParse({
+        name: 'X',
+        originLabel: 'A',
+        destinationLabel: 'B',
+        startDate: '2026-12-12',
+        endDate: '2026-12-17',
+        currency: 'INR',
+        timezone: 'Asia/Kolkata',
+      }).success,
+    ).toBe(true);
+    const exactBad = createExpenseSchema.safeParse({
+      title: 'T',
+      amountMinor: 1000,
+      category: 'FOOD',
+      occurredAt: DAY(1),
+      paidByMemberId: 'a',
+      splitType: 'EXACT',
+      scope: 'CUSTOM',
+      participants: [{ memberId: 'a', kind: 'SELECTED', exactMinor: 900 }],
+    });
     expect(exactBad.success).toBe(false);
+  });
+
+  it('keeps friendly messages and paths for missing fields', () => {
+    const result = guestAuthSchema.safeParse({});
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => [issue.path.join('.'), issue.message])).toEqual([['name', 'Required']]);
+    const trip = createTripSchema.safeParse({
+      name: 'X',
+      originLabel: 'A',
+      destinationLabel: 'B',
+      startDate: '2026-12-12',
+      endDate: '2026-12-10',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    });
+    expect(trip.error?.issues[0]?.path).toEqual(['endDate']);
+  });
+
+  it('accepts client generated expense ids and defaults isFixed', () => {
+    const base = {
+      title: 'T',
+      amountMinor: 1000,
+      category: 'FOOD',
+      occurredAt: DAY(1),
+      paidByMemberId: 'a',
+      splitType: 'EQUAL',
+      scope: 'ALL',
+      participants: [],
+    };
+    const parsed = createExpenseSchema.safeParse({ ...base, id: '3f2b8c1e-9a4d-4e7b-8c2f-1d5e6a7b8c9d' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.isFixed).toBe(false);
+    expect(createExpenseSchema.safeParse({ ...base, id: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('requires a version on member updates', () => {
+    expect(updateMemberSchema.safeParse({ displayName: 'Neha' }).success).toBe(false);
+    expect(updateMemberSchema.safeParse({ displayName: 'Neha', version: 2 }).success).toBe(true);
+    expect(updateMemberSchema.safeParse({ role: 'ADMIN', version: -1 }).success).toBe(false);
   });
 });

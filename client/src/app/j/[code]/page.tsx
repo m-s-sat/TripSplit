@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, CalendarDays, Lock, SearchX, UserRoundCheck } from 'lucide-react';
 import { formatDateShort } from '@tripsplit/shared';
 import { FormPage } from '@/components/FormPage';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
-import { Avatar, AvatarStack, Card, Chip, EmptyState, Skeleton } from '@/components/ui/bits';
+import { Avatar, AvatarStack, Card, Chip, EmptyState, Skeleton, moveRadioFocus, rovingTabIndex } from '@/components/ui/bits';
+import { cn } from '@/lib/cn';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { useJoinPreview } from '@/lib/queries';
@@ -27,6 +28,7 @@ export default function JoinPage() {
   const [claimId, setClaimId] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | undefined>();
   const [joining, setJoining] = useState(false);
+  const joiningFromId = useId();
 
   const trip = preview.data?.trip;
   const days = useMemo(() => (trip ? tripDays(trip) : []), [trip]);
@@ -164,29 +166,40 @@ export default function JoinPage() {
                     </p>
                   )}
                   <div>
-                    <p className="text-[13px] font-semibold text-ink-soft">Joining from</p>
+                    <p id={joiningFromId} className="text-[13px] font-semibold text-ink-soft">
+                      Joining from
+                    </p>
                     <p className="mt-0.5 text-[13px] text-muted">
                       You only share costs from this day on. Earlier expenses are not split with you.
                     </p>
-                    <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1">
-                      {days.map((d) => (
-                        <button
-                          key={d.date}
-                          type="button"
-                          aria-pressed={selectedDate === d.date}
-                          onClick={() => setFromDate(d.date)}
-                          className={`flex min-w-[68px] shrink-0 flex-col items-center rounded-2xl border px-3 py-2.5 transition ${
-                            selectedDate === d.date
-                              ? 'border-brand bg-brand text-white'
-                              : 'border-line bg-white text-ink hover:border-ink/20'
-                          }`}
-                        >
-                          <span className="text-[13px] font-bold">{d.label}</span>
-                          <span className={`text-[11px] ${selectedDate === d.date ? 'text-white/75' : 'text-muted'}`}>
-                            {d.isToday ? 'Today' : d.short}
-                          </span>
-                        </button>
-                      ))}
+                    <div
+                      role="radiogroup"
+                      aria-labelledby={joiningFromId}
+                      className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1"
+                    >
+                      {days.map((d, index) => {
+                        const checked = selectedDate === d.date;
+                        return (
+                          <button
+                            key={d.date}
+                            type="button"
+                            role="radio"
+                            aria-checked={checked}
+                            tabIndex={rovingTabIndex(checked, index, selectedDate !== null)}
+                            onKeyDown={moveRadioFocus}
+                            onClick={() => setFromDate(d.date)}
+                            className={cn(
+                              'flex min-w-[68px] shrink-0 flex-col items-center rounded-2xl border px-3 py-2.5 transition',
+                              checked ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink hover:border-ink/20',
+                            )}
+                          >
+                            <span className="text-[13px] font-bold">{d.label}</span>
+                            <span className={cn('text-[11px]', checked ? 'text-white/75' : 'text-muted')}>
+                              {d.isToday ? 'Today' : d.short}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </Card>

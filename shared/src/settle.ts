@@ -114,10 +114,7 @@ function exactComponent(nets: Record<string, number>, ids: string[]): PlannedTra
   return transfers;
 }
 
-export function simplifyDebts(
-  netsInput: Record<string, number>,
-  links: Array<[string, string]> = [],
-): SettlementResult {
+export function simplifyDebts(netsInput: Record<string, number>, links: Array<[string, string]> = []): SettlementResult {
   const nets: Record<string, number> = {};
   for (const [id, value] of Object.entries(netsInput)) {
     if (!Number.isSafeInteger(value)) throw new Error('Balances must be integers in minor units');

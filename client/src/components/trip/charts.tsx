@@ -1,5 +1,7 @@
 import { CATEGORIES, CATEGORY_INFO, formatMoney, type Category, type DayBucket } from '@tripsplit/shared';
 
+const FULL_TURN_DEG = 360;
+
 export function Donut({
   data,
   currency,
@@ -9,13 +11,13 @@ export function Donut({
   currency: string;
   total: number;
 }) {
-  let start = 0;
-  const stops = data.map((entry) => {
-    const sweep = total > 0 ? (entry.totalMinor / total) * 360 : 0;
-    const segment = `${CATEGORY_INFO[entry.category].color} ${start}deg ${start + sweep}deg`;
-    start += sweep;
-    return segment;
-  });
+  const { stops } = data.reduce<{ end: number; stops: string[] }>(
+    (acc, entry) => {
+      const end = acc.end + (total > 0 ? (entry.totalMinor / total) * FULL_TURN_DEG : 0);
+      return { end, stops: [...acc.stops, `${CATEGORY_INFO[entry.category].color} ${acc.end}deg ${end}deg`] };
+    },
+    { end: 0, stops: [] },
+  );
   const gradient = stops.length > 0 ? `conic-gradient(${stops.join(', ')})` : 'conic-gradient(#e7e5df 0deg 360deg)';
   const label = data
     .map((d) => `${CATEGORY_INFO[d.category].label} ${Math.round((d.totalMinor / Math.max(1, total)) * 100)} percent`)
@@ -49,16 +51,12 @@ export function Donut({
 
 export function DayBars({ days, currency }: { days: DayBucket[]; currency: string }) {
   const max = Math.max(1, ...days.map((d) => d.totalMinor));
+  const summary = days.map((day) => `${day.label} ${formatMoney(day.totalMinor, currency)}`).join(', ');
   return (
     <div>
-      <div className="flex h-40 items-end gap-1.5" role="list" aria-label="Spending per day">
+      <div className="flex h-40 items-end gap-1.5" role="img" aria-label={`Spending per day: ${summary}`}>
         {days.map((day) => (
-          <div
-            key={day.key}
-            role="listitem"
-            className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
-            aria-label={`${day.label}: ${formatMoney(day.totalMinor, currency)}`}
-          >
+          <div key={day.key} className="group flex h-full flex-1 flex-col items-center justify-end gap-1">
             <span className="text-[10px] font-semibold text-faint opacity-0 transition group-hover:opacity-100">
               {formatMoney(day.totalMinor, currency, { compact: true })}
             </span>
@@ -76,7 +74,7 @@ export function DayBars({ days, currency }: { days: DayBucket[]; currency: strin
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex gap-1.5">
+      <div className="mt-1.5 flex gap-1.5" aria-hidden>
         {days.map((day) => (
           <span key={day.key} className="flex-1 truncate text-center text-[10px] font-semibold text-muted">
             {day.label.replace('Day ', 'D')}

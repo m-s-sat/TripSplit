@@ -28,26 +28,26 @@ export default function OverviewPage() {
             className={cn(
               'mt-1 rounded-[26px] p-5 text-white shadow-[var(--shadow-card)]',
               mine.net > 0
-                ? 'bg-[linear-gradient(135deg,#065f46,#047857)]'
+                ? 'bg-[linear-gradient(135deg,#064e3b,#065f46)]'
                 : mine.net < 0
                   ? 'bg-[linear-gradient(135deg,#991b1b,#b91c1c)]'
                   : 'bg-ink',
             )}
           >
-            <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/60">Your balance</p>
+            <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/80">Your balance</p>
             <p className="mt-1 text-[34px] font-extrabold leading-tight tracking-tight tabular-nums">
               {mine.net === 0 ? 'All settled' : formatMoney(Math.abs(mine.net), trip.currency)}
             </p>
-            <p className="text-[15px] text-white/80">
+            <p className="text-[15px] text-white/90">
               {mine.net > 0 ? 'The group owes you' : mine.net < 0 ? 'You owe the group' : 'Nothing to pay or collect'}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2 text-[13px]">
               <div className="rounded-2xl bg-white/10 px-3 py-2">
-                <p className="text-white/60">You paid</p>
+                <p className="text-white/90">You paid</p>
                 <p className="font-bold tabular-nums">{formatMoney(mine.paid, trip.currency)}</p>
               </div>
               <div className="rounded-2xl bg-white/10 px-3 py-2">
-                <p className="text-white/60">Your share</p>
+                <p className="text-white/90">Your share</p>
                 <p className="font-bold tabular-nums">{formatMoney(mine.consumed, trip.currency)}</p>
               </div>
             </div>
@@ -151,7 +151,7 @@ export default function OverviewPage() {
             Route
           </SectionTitle>
           <Card>
-            <ol className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-1 xl:flex-wrap xl:gap-y-2 xl:overflow-visible">
+            <ol className="flex flex-wrap items-center gap-1 gap-y-2">
               {stops.map((stop, i) => {
                 const next = stops[i + 1];
                 const mode = next ? legMode(stop.id, next.id) : null;

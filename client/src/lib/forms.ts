@@ -1,12 +1,12 @@
 export interface IssueLike {
-  path: ReadonlyArray<string | number>;
+  path: ReadonlyArray<PropertyKey>;
   message: string;
 }
 
 export function issuesToFields(issues: ReadonlyArray<IssueLike>): Record<string, string> {
   const fields: Record<string, string> = {};
   for (const issue of issues) {
-    const key = issue.path.join('.') || 'form';
+    const key = issue.path.map(String).join('.') || 'form';
     if (!(key in fields)) fields[key] = issue.message;
   }
   return fields;

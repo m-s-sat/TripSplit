@@ -48,6 +48,12 @@ async function createParty(): Promise<Party> {
   return { admin, late, snapshot, adminId: trip.me.memberId, lateId: join.memberId };
 }
 
+function versionOf(snapshot: TripSnapshot, memberId: string): number {
+  const found = snapshot.members.find((m) => m.id === memberId);
+  if (!found) throw new Error(`member ${memberId} missing`);
+  return found.version;
+}
+
 function equalExpense(paidBy: string, amountMinor: number, occurredAt: string, extra: object = {}) {
   return {
     title: 'Dinner',
@@ -152,6 +158,8 @@ describe('trips and joining', () => {
     const next: TripSnapshot = res.body;
     expect(next.members[0].periods[0].activeFrom).toBe(dayStart(0));
     expect(next.members[1].periods[0].activeFrom).toBe(dayStart(4));
+    expect(next.members[0].version).toBe(snapshot.members[0].version + 1);
+    expect(next.members[1].version).toBe(snapshot.members[1].version);
   });
 
   it('lets someone claim a placeholder added by the group', async () => {
@@ -267,11 +275,63 @@ describe('expenses', () => {
   });
 });
 
+describe('including someone outside their dates', () => {
+  const forcedIn = (paidBy: string, memberId: string) =>
+    equalExpense(paidBy, 3000, at(2), { participants: [{ memberId, kind: 'FORCED_IN' }] });
+
+  it('only lets an admin include someone anyway', async () => {
+    const { admin, late, snapshot, adminId, lateId } = await createParty();
+    const url = `/api/trips/${snapshot.trip.id}/expenses`;
+    const denied = await late.post(url, forcedIn(lateId, lateId));
+    expect(denied.status).toBe(403);
+    const error: ApiErrorBody = denied.body;
+    expect(error.error.code).toBe('FORBIDDEN');
+    expect(error.error.message).toBe('Only a trip admin can include someone outside their dates');
+    const allowed = await admin.post(url, forcedIn(adminId, lateId));
+    expect(allowed.status).toBe(201);
+    const body: TripSnapshot = allowed.body;
+    expect(body.expenses).toHaveLength(1);
+    expect(body.expenses[0].shares).toEqual({ [adminId]: 1500, [lateId]: 1500 });
+  });
+
+  it('lets a member edit an expense that keeps an admin forced person as is', async () => {
+    const { admin, late, snapshot, adminId, lateId } = await createParty();
+    const created = await admin.post(`/api/trips/${snapshot.trip.id}/expenses`, forcedIn(adminId, lateId));
+    const expense = (created.body as TripSnapshot).expenses[0];
+    const res = await late.patch(`/api/trips/${snapshot.trip.id}/expenses/${expense.id}`, {
+      ...forcedIn(adminId, lateId),
+      title: 'Beach dinner',
+      amountMinor: 4000,
+      version: expense.version,
+    });
+    expect(res.status).toBe(200);
+    const updated = (res.body as TripSnapshot).expenses[0];
+    expect(updated.title).toBe('Beach dinner');
+    expect(updated.participants).toEqual([{ memberId: lateId, kind: 'FORCED_IN', exactMinor: null, weight: null }]);
+    expect(updated.shares).toEqual({ [adminId]: 2000, [lateId]: 2000 });
+  });
+
+  it('stops a member from adding someone anyway on edit', async () => {
+    const { admin, late, snapshot, adminId, lateId } = await createParty();
+    const created = await admin.post(`/api/trips/${snapshot.trip.id}/expenses`, equalExpense(adminId, 3000, at(2)));
+    const expense = (created.body as TripSnapshot).expenses[0];
+    const res = await late.patch(`/api/trips/${snapshot.trip.id}/expenses/${expense.id}`, {
+      ...forcedIn(adminId, lateId),
+      version: expense.version,
+    });
+    expect(res.status).toBe(403);
+    expect((res.body as ApiErrorBody).error.code).toBe('FORBIDDEN');
+    const after: TripSnapshot = (await admin.get(`/api/trips/${snapshot.trip.id}`)).body;
+    expect(after.expenses[0].version).toBe(expense.version);
+    expect(after.expenses[0].participants).toEqual([]);
+  });
+});
+
 describe('members coming and going', () => {
   it('stops charging someone after they leave and again after they rejoin', async () => {
     const { admin, snapshot, adminId, lateId } = await createParty();
     const url = `/api/trips/${snapshot.trip.id}/members/${lateId}`;
-    const left = await admin.patch(url, { activeUntil: dayStart(5) });
+    const left = await admin.patch(url, { activeUntil: dayStart(5), version: versionOf(snapshot, lateId) });
     expect(left.status).toBe(200);
     expect((left.body as TripSnapshot).activity[0].message).toBe('Neha leaves after Day 4');
     expect((await admin.post(`${url}/rejoin`, { activeFrom: dayStart(4) })).status).toBe(400);
@@ -288,11 +348,58 @@ describe('members coming and going', () => {
 
   it('keeps at least one admin and limits who can edit whom', async () => {
     const { admin, late, snapshot, adminId, lateId } = await createParty();
-    expect((await admin.patch(`/api/trips/${snapshot.trip.id}/members/${adminId}`, { role: 'MEMBER' })).status).toBe(400);
-    expect((await late.patch(`/api/trips/${snapshot.trip.id}/members/${adminId}`, { displayName: 'X' })).status).toBe(403);
-    expect((await late.patch(`/api/trips/${snapshot.trip.id}/members/${lateId}`, { role: 'ADMIN' })).status).toBe(403);
-    expect((await admin.patch(`/api/trips/${snapshot.trip.id}/members/${lateId}`, { role: 'ADMIN' })).status).toBe(200);
-    expect((await admin.patch(`/api/trips/${snapshot.trip.id}/members/${adminId}`, { role: 'MEMBER' })).status).toBe(200);
+    const base = `/api/trips/${snapshot.trip.id}/members`;
+    const adminVersion = versionOf(snapshot, adminId);
+    const lateVersion = versionOf(snapshot, lateId);
+    expect((await admin.patch(`${base}/${adminId}`, { role: 'MEMBER', version: adminVersion })).status).toBe(400);
+    expect((await late.patch(`${base}/${adminId}`, { displayName: 'X', version: adminVersion })).status).toBe(403);
+    expect((await late.patch(`${base}/${lateId}`, { role: 'ADMIN', version: lateVersion })).status).toBe(403);
+    expect((await admin.patch(`${base}/${lateId}`, { role: 'ADMIN', version: lateVersion })).status).toBe(200);
+    expect((await admin.patch(`${base}/${adminId}`, { role: 'MEMBER', version: adminVersion })).status).toBe(200);
+  });
+
+  it('requires a version on member updates', async () => {
+    const { admin, snapshot, lateId } = await createParty();
+    const res = await admin.patch(`/api/trips/${snapshot.trip.id}/members/${lateId}`, { displayName: 'Neha K' });
+    expect(res.status).toBe(400);
+    const body: ApiErrorBody = res.body;
+    expect(body.error.code).toBe('VALIDATION');
+    expect(body.error.fields?.version).toBeTruthy();
+  });
+
+  it('rejects a stale member edit and keeps the first change', async () => {
+    const { admin, late, snapshot, lateId } = await createParty();
+    const url = `/api/trips/${snapshot.trip.id}/members/${lateId}`;
+    const version = versionOf(snapshot, lateId);
+    const first = await admin.patch(url, { displayName: 'Neha K', version });
+    expect(first.status).toBe(200);
+    const stale = await late.patch(url, { displayName: 'Neha S', version });
+    expect(stale.status).toBe(409);
+    const error: ApiErrorBody = stale.body;
+    expect(error.error.code).toBe('CONFLICT');
+    const snap: TripSnapshot = (await admin.get(`/api/trips/${snapshot.trip.id}`)).body;
+    const neha = snap.members.find((m) => m.id === lateId);
+    expect(neha?.displayName).toBe('Neha K');
+    expect(neha?.version).toBe(version + 1);
+  });
+
+  it('bumps the version on every write to a person', async () => {
+    const { admin, late, snapshot, lateId } = await createParty();
+    const url = `/api/trips/${snapshot.trip.id}/members/${lateId}`;
+    const start = versionOf(snapshot, lateId);
+    const left = await admin.patch(url, { activeUntil: dayStart(5), version: start });
+    expect(left.status).toBe(200);
+    expect(versionOf(left.body as TripSnapshot, lateId)).toBe(start + 1);
+    const back = await admin.post(`${url}/rejoin`, { activeFrom: dayStart(6) });
+    expect(back.status).toBe(200);
+    expect(versionOf(back.body as TripSnapshot, lateId)).toBe(start + 2);
+    expect((await late.patch('/api/me', { upiId: 'neha@okaxis' })).status).toBe(200);
+    const afterUpi: TripSnapshot = (await admin.get(`/api/trips/${snapshot.trip.id}`)).body;
+    expect(versionOf(afterUpi, lateId)).toBe(start + 3);
+    expect((await admin.patch(url, { displayName: 'Neha K', version: start + 1 })).status).toBe(409);
+    const current = await admin.patch(url, { displayName: 'Neha K', version: start + 3 });
+    expect(current.status).toBe(200);
+    expect(versionOf(current.body as TripSnapshot, lateId)).toBe(start + 4);
   });
 });
 
@@ -410,6 +517,20 @@ describe('demo sandbox', () => {
       last = (await payer.post(`/api/trips/${demo.tripId}/transfers`, { ...t, method: 'UPI' })).body;
     }
     expect(last.settled).toBe(true);
+  });
+
+  it('gzips a large snapshot when the client accepts it', async () => {
+    const res = await client(ctx.app).post('/api/demo/start');
+    const demo: DemoStartDto = res.body;
+    const reader = client(ctx.app, demo.personas[0].token);
+    const url = `/api/trips/${demo.tripId}`;
+    const zipped = await reader.get(url).set('Accept-Encoding', 'gzip');
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers['content-encoding']).toBe('gzip');
+    expect((zipped.body as TripSnapshot).trip.id).toBe(demo.tripId);
+    const plain = await reader.get(url).set('Accept-Encoding', 'identity');
+    expect(plain.status).toBe(200);
+    expect(plain.headers['content-encoding']).toBeUndefined();
   });
 
   it('cleans up idle sandboxes', async () => {

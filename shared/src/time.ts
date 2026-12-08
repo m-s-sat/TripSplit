@@ -108,9 +108,7 @@ export function dateOfDay(startDate: string, day: number): string {
 
 export function formatDateShort(date: string): string {
   const [y, m, d] = dateParts(date);
-  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(y, m - 1, d)),
-  );
+  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 export interface TripWindow {

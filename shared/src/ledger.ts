@@ -129,10 +129,7 @@ export function balancesAt(timeline: BalanceTimeline, instant: number): Record<s
   return zero;
 }
 
-export function countPairwiseDebts(
-  expenses: ExpenseCore[],
-  resolved: Map<string, ResolvedExpense>,
-): number {
+export function countPairwiseDebts(expenses: ExpenseCore[], resolved: Map<string, ResolvedExpense>): number {
   const pairs = new Map<string, number>();
   for (const expense of expenses) {
     const result = resolved.get(expense.id);

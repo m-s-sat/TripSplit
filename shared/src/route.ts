@@ -109,7 +109,7 @@ export interface OptimiseResult {
   method: 'exact' | 'heuristic';
 }
 
-function pathLength(points: OptimisePoint[], dist: number[][], order: number[]): number {
+function pathLength(dist: number[][], order: number[]): number {
   let total = 0;
   for (let i = 0; i < order.length - 1; i++) total += dist[order[i]][order[i + 1]];
   return total;
@@ -119,7 +119,7 @@ export function optimiseOrder(points: OptimisePoint[]): OptimiseResult {
   const n = points.length;
   const dist = points.map((a) => points.map((b) => roadKm(a, b)));
   const identity = points.map((_, i) => i);
-  const currentKm = pathLength(points, dist, identity);
+  const currentKm = pathLength(dist, identity);
   if (n <= 3) return { order: points.map((p) => p.id), km: currentKm, currentKm, method: 'exact' };
 
   const middle = identity.slice(1, -1);
@@ -165,7 +165,7 @@ export function optimiseOrder(points: OptimisePoint[]): OptimiseResult {
     }
     sequence.reverse();
     const order = [0, ...sequence, last];
-    const km = pathLength(points, dist, order);
+    const km = pathLength(dist, order);
     if (km >= currentKm) return { order: points.map((p) => p.id), km: currentKm, currentKm, method: 'exact' };
     return { order: order.map((i) => points[i].id), km, currentKm, method: 'exact' };
   }
@@ -189,8 +189,7 @@ export function optimiseOrder(points: OptimisePoint[]): OptimiseResult {
     for (let i = 1; i < n - 2; i++) {
       for (let k = i + 1; k < n - 1; k++) {
         const delta =
-          dist[order[i - 1]][order[k]] + dist[order[i]][order[k + 1]] -
-          dist[order[i - 1]][order[i]] - dist[order[k]][order[k + 1]];
+          dist[order[i - 1]][order[k]] + dist[order[i]][order[k + 1]] - dist[order[i - 1]][order[i]] - dist[order[k]][order[k + 1]];
         if (delta < 0) {
           order.splice(i, k - i + 1, ...order.slice(i, k + 1).reverse());
           improved = true;
@@ -198,13 +197,28 @@ export function optimiseOrder(points: OptimisePoint[]): OptimiseResult {
       }
     }
   }
-  const km = pathLength(points, dist, order);
+  const km = pathLength(dist, order);
   if (km >= currentKm) return { order: points.map((p) => p.id), km: currentKm, currentKm, method: 'heuristic' };
   return { order: order.map((i) => points[i].id), km, currentKm, method: 'heuristic' };
 }
 
 const GENERIC_PREFIXES = new Set([
-  'new', 'old', 'north', 'south', 'east', 'west', 'the', 'san', 'los', 'las', 'saint', 'st', 'port', 'fort', 'mount', 'lake',
+  'new',
+  'old',
+  'north',
+  'south',
+  'east',
+  'west',
+  'the',
+  'san',
+  'los',
+  'las',
+  'saint',
+  'st',
+  'port',
+  'fort',
+  'mount',
+  'lake',
 ]);
 
 export function normalisePlace(name: string): string {
@@ -229,7 +243,10 @@ export function groupPlaces(stops: Array<{ id: string; name: string; lat: number
       const b = stops[j];
       const sameName = normalisePlace(a.name) !== '' && normalisePlace(a.name) === normalisePlace(b.name);
       const near =
-        a.lat !== null && a.lng !== null && b.lat !== null && b.lng !== null &&
+        a.lat !== null &&
+        a.lng !== null &&
+        b.lat !== null &&
+        b.lng !== null &&
         haversineKm({ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }) <= 2;
       if (sameName || near) dsu.union(a.id, b.id);
     }
@@ -240,7 +257,11 @@ export function groupPlaces(stops: Array<{ id: string; name: string; lat: number
 }
 
 export function itineraryWarnings(
-  slots: Array<{ from: { id: string; name: string; departAt: string | null }; to: { id: string; name: string; arriveAt: string | null }; minutes: number | null }>,
+  slots: Array<{
+    from: { id: string; name: string; departAt: string | null };
+    to: { id: string; name: string; arriveAt: string | null };
+    minutes: number | null;
+  }>,
 ): Array<{ toStopId: string; message: string }> {
   const warnings: Array<{ toStopId: string; message: string }> = [];
   for (const slot of slots) {

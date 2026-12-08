@@ -7,9 +7,7 @@ function assertMinor(total: number): void {
 }
 
 function remainderOrder(ids: string[], seed: string): string[] {
-  return [...ids].sort(
-    (a, b) => hash32(`${seed}:${a}`) - hash32(`${seed}:${b}`) || compareIds(a, b),
-  );
+  return [...ids].sort((a, b) => hash32(`${seed}:${a}`) - hash32(`${seed}:${b}`) || compareIds(a, b));
 }
 
 export function splitEqual(total: number, ids: string[], seed: string): Record<string, number> {
@@ -25,11 +23,7 @@ export function splitEqual(total: number, ids: string[], seed: string): Record<s
   return out;
 }
 
-export function splitByWeights(
-  total: number,
-  weights: Record<string, number>,
-  seed: string,
-): Record<string, number> {
+export function splitByWeights(total: number, weights: Record<string, number>, seed: string): Record<string, number> {
   assertMinor(total);
   const ids = Object.keys(weights).filter((id) => weights[id] > 0);
   const out: Record<string, number> = {};
@@ -49,12 +43,7 @@ export function splitByWeights(
   }
   const leftover = total - assigned;
   remainders
-    .sort(
-      (a, b) =>
-        b.rem - a.rem ||
-        hash32(`${seed}:${a.id}`) - hash32(`${seed}:${b.id}`) ||
-        compareIds(a.id, b.id),
-    )
+    .sort((a, b) => b.rem - a.rem || hash32(`${seed}:${a.id}`) - hash32(`${seed}:${b.id}`) || compareIds(a.id, b.id))
     .slice(0, leftover)
     .forEach(({ id }) => {
       out[id] += 1;

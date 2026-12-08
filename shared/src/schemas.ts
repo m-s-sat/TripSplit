@@ -1,22 +1,16 @@
 import { z } from 'zod';
 import { CURRENCY_CODES } from './money';
 import { diffDays, isValidTimeZone } from './time';
-import {
-  CATEGORIES,
-  PARTICIPANT_KINDS,
-  ROLES,
-  SCOPES,
-  SPLIT_TYPES,
-  TRANSFER_METHODS,
-  TRAVEL_MODES,
-} from './types';
+import { CATEGORIES, PARTICIPANT_KINDS, ROLES, SCOPES, SPLIT_TYPES, TRANSFER_METHODS, TRAVEL_MODES } from './types';
 
 const MAX_MINOR = 100_000_000_000;
 
-export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date');
-export const isoDateTime = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date and time');
-const id = z.string().min(1).max(64);
-const name = (max: number) => z.string().trim().min(1, 'Required').max(max, `Keep it under ${max} characters`);
+const text = () => z.string({ error: (issue) => (issue.input === undefined ? 'Required' : undefined) });
+
+export const isoDate = text().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date');
+export const isoDateTime = text().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date and time');
+const id = text().min(1).max(64);
+const name = (max: number) => text().trim().min(1, 'Required').max(max, `Keep it under ${max} characters`);
 const notes = z.string().trim().max(500, 'Keep notes under 500 characters');
 
 export const guestAuthSchema = z.object({ name: name(40) });
@@ -45,12 +39,18 @@ export const createTripSchema = z
     ...tripFields,
     currency: z.enum(CURRENCY_CODES as [string, ...string[]]),
   })
-  .refine((trip) => diffDays(trip.endDate, trip.startDate) >= 0, { message: 'End date must be on or after the start date', path: ['endDate'] })
+  .refine((trip) => diffDays(trip.endDate, trip.startDate) >= 0, {
+    message: 'End date must be on or after the start date',
+    path: ['endDate'],
+  })
   .refine((trip) => diffDays(trip.endDate, trip.startDate) <= 90, { message: 'Trips can be at most 90 days long', path: ['endDate'] });
 
 export const updateTripSchema = z
   .object({ ...tripFields, version: z.number().int().nonnegative() })
-  .refine((trip) => diffDays(trip.endDate, trip.startDate) >= 0, { message: 'End date must be on or after the start date', path: ['endDate'] })
+  .refine((trip) => diffDays(trip.endDate, trip.startDate) >= 0, {
+    message: 'End date must be on or after the start date',
+    path: ['endDate'],
+  })
   .refine((trip) => diffDays(trip.endDate, trip.startDate) <= 90, { message: 'Trips can be at most 90 days long', path: ['endDate'] });
 
 export const joinTripSchema = z.object({
@@ -69,6 +69,7 @@ export const updateMemberSchema = z.object({
   role: z.enum(ROLES).optional(),
   activeFrom: isoDateTime.optional(),
   activeUntil: isoDateTime.nullable().optional(),
+  version: z.number().int().nonnegative(),
 });
 
 export const rejoinMemberSchema = z.object({ activeFrom: isoDateTime });
@@ -83,7 +84,13 @@ export const createStopSchema = z.object({
   beforeStopId: id.nullable().optional(),
   arriveAt: isoDateTime.nullable().optional(),
   departAt: isoDateTime.nullable().optional(),
-  stayMinutes: z.number().int().min(0).max(60 * 24 * 90).nullable().optional(),
+  stayMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(60 * 24 * 90)
+    .nullable()
+    .optional(),
   notes: notes.optional(),
 });
 
@@ -93,7 +100,13 @@ export const updateStopSchema = z.object({
   lng: coordinate(-180, 180),
   arriveAt: isoDateTime.nullable().optional(),
   departAt: isoDateTime.nullable().optional(),
-  stayMinutes: z.number().int().min(0).max(60 * 24 * 90).nullable().optional(),
+  stayMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(60 * 24 * 90)
+    .nullable()
+    .optional(),
   notes: notes.optional(),
   version: z.number().int().nonnegative(),
 });
@@ -160,13 +173,9 @@ function checkExpense(expense: ExpenseShape, ctx: z.RefinementCtx): void {
   }
 }
 
-export const createExpenseSchema = z
-  .object({ id: z.string().uuid().optional(), ...expenseFields })
-  .superRefine(checkExpense);
+export const createExpenseSchema = z.object({ id: z.uuid().optional(), ...expenseFields }).superRefine(checkExpense);
 
-export const updateExpenseSchema = z
-  .object({ ...expenseFields, version: z.number().int().nonnegative() })
-  .superRefine(checkExpense);
+export const updateExpenseSchema = z.object({ ...expenseFields, version: z.number().int().nonnegative() }).superRefine(checkExpense);
 
 export const createTransferSchema = z
   .object({

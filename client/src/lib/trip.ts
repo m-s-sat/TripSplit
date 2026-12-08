@@ -81,16 +81,18 @@ export function hasLeft(member: MemberDto): boolean {
   return Boolean(latest?.activeUntil);
 }
 
+const UPI_NOTE_LIMIT = 60;
+
 export function upiLink(payee: MemberDto, amountMinor: number, note: string): string | null {
   if (!payee.upiId) return null;
-  const params = new URLSearchParams({
-    pa: payee.upiId,
-    pn: payee.displayName,
-    am: (amountMinor / 100).toFixed(2),
-    cu: 'INR',
-    tn: note.slice(0, 60),
-  });
-  return `upi://pay?${params.toString()}`;
+  const params: Array<[string, string]> = [
+    ['pa', payee.upiId],
+    ['pn', payee.displayName],
+    ['am', (amountMinor / 100).toFixed(2)],
+    ['cu', 'INR'],
+    ['tn', Array.from(note).slice(0, UPI_NOTE_LIMIT).join('')],
+  ];
+  return `upi://pay?${params.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')}`;
 }
 
 export function reportInputOf(snapshot: TripSnapshot): ReportInput {

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { AuthResponse, UserDto } from '@tripsplit/shared';
 import type { TokenService } from '../core/auth';
 import type { Db } from '../db/client';
-import { users } from '../db/schema';
+import { members, users } from '../db/schema';
 import { toUserDto } from '../mappers/dto';
 import type { AccessService } from './access.service';
 
@@ -34,7 +34,17 @@ export class AuthService {
     if (input.name !== undefined) patch.name = input.name;
     if (input.upiId !== undefined) patch.upiId = input.upiId === '' ? null : input.upiId;
     if (Object.keys(patch).length === 0) return toUserDto(current);
-    const [user] = await this.db.update(users).set(patch).where(eq(users.id, userId)).returning();
+    const upiChanged = patch.upiId !== undefined && patch.upiId !== current.upiId;
+    const user = await this.db.transaction(async (tx) => {
+      const [updated] = await tx.update(users).set(patch).where(eq(users.id, userId)).returning();
+      if (upiChanged) {
+        await tx
+          .update(members)
+          .set({ version: sql`${members.version} + 1` })
+          .where(eq(members.userId, userId));
+      }
+      return updated;
+    });
     return toUserDto(user);
   }
 }

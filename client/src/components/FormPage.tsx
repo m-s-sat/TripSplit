@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CheckCircle2, Route } from 'lucide-react';
 import { PageHeader } from './PageHeader';
+import { Main } from './ui/Landmarks';
 
 export function FormPage({
   title,
@@ -36,12 +37,12 @@ export function FormPage({
             ))}
           </ul>
         </div>
-        <p className="relative text-[13px] text-white/40">Free for every group. No sign up, just a name.</p>
+        <p className="relative text-[13px] text-white/60">Free for every group. No sign up, just a name.</p>
       </aside>
-      <main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-16 sm:max-w-xl lg:px-10 lg:pt-8">
+      <Main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-16 sm:max-w-xl lg:px-10 lg:pt-8">
         <PageHeader title={title} />
         {children}
-      </main>
+      </Main>
     </div>
   );
 }
