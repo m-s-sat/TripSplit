@@ -4,12 +4,23 @@ A collaborative planner for group trips. The group builds a multi-stop route tog
 
 People can join late or leave early. An expense is only split between the people who were on the trip when it happened, so the person who arrives on Day 4 never pays for Day 1 dinners.
 
-**Guides for people using the app:** [User guide](docs/user-guide.md) and the same guide as a [PDF](docs/TripSplit-User-Guide.pdf).
+| | |
+| --- | --- |
+| **Live app** | https://tripsplit.ms-sat.live (press **Try the live demo**) |
+| **API health check** | https://tripsplit-api-c0ft.onrender.com/api/health |
+| **Source code** | https://github.com/m-s-sat/TripSplit |
+| **User guide** | [Markdown](docs/user-guide.md) and [PDF](docs/TripSplit-User-Guide.pdf) |
+
+The API runs on Render's free plan, so the first request after a quiet spell can take up to a minute while it wakes up.
+
+![TripSplit home page](docs/images/home.jpg)
 
 ## Contents
 
 - [Try it](#try-it)
+- [Screenshots](#screenshots)
 - [Features](#features)
+- [Extra features](#extra-features)
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [How a change travels through the system](#how-a-change-travels-through-the-system)
@@ -32,6 +43,20 @@ People can join late or leave early. An expense is only split between the people
 
 Open the app and press **Try the live demo**. You get a private copy of a finished six-day Rajasthan road trip with four friends: Riya, Karan (who leaves after Day 5), Neha (who joins on Day 4) and Aman. Use the name switcher to view the trip as each person. Open the trip in two browser tabs to watch changes arrive live. Demo trips are deleted automatically after 48 idle hours.
 
+## Screenshots
+
+| Trip overview | Adding an expense |
+| --- | --- |
+| ![Trip overview](docs/images/overview.jpg) | ![Adding an expense with a live split preview](docs/images/expense-add.jpg) |
+| **Route planner** | **Balances and settling up** |
+| ![Route planner with travel modes](docs/images/route.jpg) | ![Balances and the settle up plan](docs/images/balances.jpg) |
+| **Trip report** | **People** |
+| ![Trip report with charts](docs/images/report.jpg) | ![People and when they are on the trip](docs/images/people.jpg) |
+
+| On a phone: overview | Adding an expense | Balances |
+| --- | --- | --- |
+| ![Overview on a phone](docs/images/phone-overview.jpg) | ![Adding an expense on a phone](docs/images/phone-expense.jpg) | ![Balances on a phone](docs/images/phone-balances.jpg) |
+
 ## Features
 
 | Area | What you can do |
@@ -46,6 +71,37 @@ Open the app and press **Try the live demo**. You get a private copy of a finish
 | Closing | Admins close a finished trip to lock it, and can reopen it |
 | Devices | Phone layout with a bottom bar, laptop layout with a sidebar, wide two-column layout on large screens |
 
+## Extra features
+
+Section 4 of the brief is the base. Everything below goes beyond it, and all of it works on the live site.
+
+| Extra | What it adds |
+| --- | --- |
+| Real-time sync | Changes reach everyone in the trip within a moment over Socket.io, with faces showing who is online. The brief's minimum is refresh-based sync |
+| Pre-filled live demo | A private copy of the sample Rajasthan trip for every visitor, with a switcher to view it as each of the four friends |
+| Split by shares | Besides equal and exact amounts, someone can take two or more shares of an expense |
+| Live split preview | Each person's share is shown before the expense is saved, worked out by the same engine the server uses |
+| Balance replay | A day slider shows everyone's balance as it stood at the end of any trip day |
+| Proven minimum settlement | An exact search finds the fewest payments for groups of up to 18, and the report compares it with the number of separate debts |
+| UPI payments | A Pay with UPI button opens the payer's UPI app with the amount filled in, and payments by UPI or cash are recorded |
+| Shortest stop order | Suggests a shorter order for the middle stops and shows how many km it saves |
+| Travel estimates | Distance and travel time for every leg, and a suggested mode until someone picks one |
+| Timing warnings | Flags a stop you would reach before leaving the previous one, or a gap shorter than the usual travel time |
+| Same place detection | Marks stops that are the same place, such as a round trip that ends where it started |
+| Spent here | The total spent at each stop on the route |
+| Expenses that need a look | Flags an expense that cannot be split as entered, with the reason |
+| Undo | A deleted expense can be restored from the message that appears |
+| Safe simultaneous editing | A stale edit is stopped with a clear message instead of overwriting, and a retried request never charges anyone twice |
+| Leave and rejoin | A person can leave and come back, and is charged only for the days they were there |
+| People not on the app | Add friends who have not joined yet, log costs for them, and let them claim their spot later |
+| Activity feed | Every change made by anyone, as it happens |
+| Search and filters | Find expenses by name or note, by category, or only those that involve you |
+| Group chat summary | Copies the totals and who pays whom as text |
+| Close and reopen | Admins lock a finished trip and can reopen it |
+| Currencies and time zones | Nine currencies, including yen with no decimals, and trip days counted in the trip's own time zone |
+| Laptop and desktop layouts | A sidebar on laptops and two columns on wide screens, alongside the phone layout |
+| User guide | A step by step guide with screenshots, in Markdown and PDF |
+
 ## Tech stack
 
 | Package | Stack |
@@ -55,6 +111,8 @@ Open the app and press **Try the live demo**. You get a private copy of a finish
 | `client` | Next.js 16 App Router, React 19, Tailwind CSS 4, TanStack Query 5, Socket.io client, lucide icons |
 
 The repository is an npm workspaces monorepo. TypeScript runs in strict mode in all three packages and the code base has no `any` types.
+
+**Open-source libraries.** Every library named above is an open-source dependency, declared with its version in each package's `package.json`.
 
 ## Architecture
 
