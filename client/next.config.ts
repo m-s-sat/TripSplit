@@ -49,6 +49,9 @@ const contentSecurityPolicy = [
   "object-src 'none'",
 ].join('; ');
 
+const NOINDEX = 'noindex, nofollow';
+const NOINDEX_SOURCES = ['/t/:path*', '/j/:path*', '/new', '/profile', '/notifications', '/forgot'];
+
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: contentSecurityPolicy },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -65,7 +68,10 @@ const config: NextConfig = {
   turbopack: { root },
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/(.*)', headers: securityHeaders }];
+    return [
+      { source: '/(.*)', headers: securityHeaders },
+      ...NOINDEX_SOURCES.map((source) => ({ source, headers: [{ key: 'X-Robots-Tag', value: NOINDEX }] })),
+    ];
   },
   async rewrites() {
     return [{ source: '/favicon.ico', destination: '/icon.svg' }];

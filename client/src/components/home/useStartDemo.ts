@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { trackEvent } from '@/lib/analytics';
 import { errorMessage } from '@/lib/api';
 import { api, demoStore } from '@/lib/session';
 
@@ -21,6 +22,7 @@ export function useStartDemo(): StartDemoState {
     try {
       const result = await api.startDemo();
       demoStore.start(result);
+      trackEvent('demo_start');
       router.push(`/t/${result.tripId}`);
     } catch (error) {
       toast.error(errorMessage(error));

@@ -411,7 +411,7 @@ Controllers extend `Controller`, which provides `userId(req)`, `param(req, name)
 Applied in this order:
 
 1. `trust proxy` so rate limits see the real client address behind Render's proxy.
-2. `helmet` for security headers, and `x-powered-by` removed.
+2. `helmet` for security headers, `X-Robots-Tag: noindex, nofollow` on every response so search engines leave the API out, and `x-powered-by` removed.
 3. CORS limited to `CORS_ORIGINS`, with credentials allowed for the refresh cookie and preflight responses cached for 10 minutes.
 4. `compression`, which gzips responses for clients that accept it.
 5. JSON bodies up to 200 kB.
@@ -915,6 +915,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 | `/login` | Sign in with a password, an email code or Google |
 | `/forgot` | Reset a password with an email code |
 | `/profile` | My account and the history of all my trips |
+| `/notifications` | Invites and trip updates, with accept and decline |
 | `/new` | Start a new trip (needs an account) |
 | `/j/[code]` | Join a trip from an invite link |
 | `/t/[tripId]` | Trip overview |
@@ -923,6 +924,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 | `/t/[tripId]/balances` | Balances, day replay, settle up and payments |
 | `/t/[tripId]/report` | Trip report and closing |
 | `/t/[tripId]/people` | People, invite and UPI settings |
+| `/robots.txt`, `/sitemap.xml` | Generated from `lib/site.ts` for search engines |
 
 ### State and data
 
@@ -943,6 +945,17 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 - **Wide screens (1280 px and up):** pages switch to two columns through a shared `TwoColumn` component.
 - Forms and editors open in a `Sheet` dialog: a bottom sheet on phones and a centred panel on larger screens. It keeps keyboard focus inside while open, closes with Escape, and returns focus to where it was.
 - Toasts for results, undo and live changes; a custom scrollbar; pointer cursors on everything clickable.
+
+### Search engines
+
+- **One source of truth.** `lib/site.ts` holds the site name, the default title and description, the site address, the list of published pages, and helpers that build each page's metadata, the sitemap and robots.txt.
+- **Site address.** `NEXT_PUBLIC_SITE_URL`, then the Vercel production domain, then `http://localhost:3000`. Only the origin is kept, so a trailing slash or path in the setting does no harm.
+- **Titles and share cards.** The home page uses a descriptive default title; other pages read as `Page | TripSplit`. Public pages set their own canonical URL, Open Graph and Twitter tags through `pageMetadata`, so a canonical never leaks from the layout into other pages.
+- **Kept out of search.** Trip pages, join links, new trip, profile, notifications and password reset get `X-Robots-Tag: noindex, nofollow` from `next.config.ts`. They are not blocked in robots.txt, because a crawler has to fetch a page to see its noindex.
+- **Sitemap.** Lists only published public pages, each with its own content date. Add a page to `PUBLISHED_PAGES` when it goes live.
+- **Verification.** `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` and `NEXT_PUBLIC_BING_SITE_VERIFICATION` add the Search Console and Bing meta tags when set. A DNS-verified domain property needs neither.
+- **Analytics events.** `demo_start`, `trip_create`, `sign_up` and `login` go to the GTM data layer.
+- **The plan.** The full search plan, from site structure to the content calendar, is in [docs/seo](docs/seo/SEO-STRATEGY.md).
 
 ## Security
 
@@ -993,7 +1006,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 npm test
 ```
 
-There are 446 tests (shared 59, backend 114, client 273), run by Vitest across the three packages:
+There are 461 tests (shared 59, backend 115, client 287), run by Vitest across the three packages:
 
 | Suite | Covers |
 | --- | --- |
@@ -1012,7 +1025,7 @@ There are 446 tests (shared 59, backend 114, client 273), run by Vitest across t
 | `shared/test/notifications.test.ts` | The wording of every notification, the screen each one opens, invite status labels, and the invite and notification schemas |
 | `backend/test/infra.test.ts` | Telling token kinds apart, password hashing, cookie parsing, the memory store with expiry and pub/sub, the Google token verifier and the email templates |
 | `backend/test/config.test.ts` | A malformed `REDIS_URL` is refused with a clear message that never repeats the password, and Postgres SSL settings |
-| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client, its auth calls, token refresh and retry, the auth store across tabs, the sign up and sign in drafts, safe redirects after sign in, the socket client, the invite search rules, trip history copy, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, notification links and unread counts, who can exit a trip and which members a new expense can include, and small helpers |
+| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client, its auth calls, token refresh and retry, the auth store across tabs, the sign up and sign in drafts, safe redirects after sign in, the socket client, the invite search rules, trip history copy, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, notification links and unread counts, who can exit a trip and which members a new expense can include, the site address, page metadata, the sitemap, robots.txt and the noindex headers, and small helpers |
 
 The backend tests start a real server with an in-memory database, an in-memory store and a mailer that keeps messages in memory, so they need no setup, never touch a real database and never send email. The client tests run in Node with no browser. `npm run typecheck` checks all three packages.
 
@@ -1097,6 +1110,8 @@ Start by copying `.env.example` to `.env` in each package. Variables already set
 | `NEXT_PUBLIC_API_URL` | client | `http://localhost:4000` | Public URL of the API, read at build time |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | client | empty | The same OAuth client ID as the API. Empty hides the Google button |
 | `NEXT_PUBLIC_GTM_ID` | client | `GTM-5VZJQS6H` | Google Tag Manager container, loaded only in production builds |
+| `NEXT_PUBLIC_SITE_URL` | client | the Vercel production domain, else `http://localhost:3000` | The public address of the app, used for canonical URLs, share cards, the sitemap and robots.txt |
+| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `NEXT_PUBLIC_BING_SITE_VERIFICATION` | client | empty | Optional site verification tokens for Search Console and Bing Webmaster Tools |
 
 Migrations run automatically when the API starts.
 

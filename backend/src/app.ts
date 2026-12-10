@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import type { Container } from './container';
 import { authenticate } from './core/auth';
 import { errorHandler, notFoundHandler, rateLimitedBody } from './core/error-handler';
+import { noIndex } from './core/robots';
 import { apiRoutes } from './routes';
 
 const LOOKUP_PATHS = new Set(['/api/auth/username', '/api/users/search']);
@@ -33,6 +34,7 @@ export function createApp(container: Container): Express {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(helmet());
+  app.use(noIndex);
   app.use(cors({ origin: config.corsOrigins ?? true, credentials: true, maxAge: 600 }));
   app.use(compression());
   app.use(express.json({ limit: '200kb' }));

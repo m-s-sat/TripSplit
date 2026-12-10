@@ -3,8 +3,13 @@ import { Suspense } from 'react';
 import { FormPage } from '@/components/FormPage';
 import { AuthSkeleton } from '@/components/auth/AuthBits';
 import { SignupView } from '@/components/auth/SignupView';
+import { pageMetadata } from '@/lib/site';
 
-export const metadata: Metadata = { title: 'Create your account' };
+export const metadata: Metadata = pageMetadata({
+  path: '/signup',
+  title: 'Create your account',
+  description: 'Create a free TripSplit account to plan trips with friends, split costs by who was there and settle up with UPI.',
+});
 
 export default function SignupPage() {
   return (

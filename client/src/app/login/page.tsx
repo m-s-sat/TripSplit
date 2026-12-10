@@ -3,8 +3,13 @@ import { Suspense } from 'react';
 import { FormPage } from '@/components/FormPage';
 import { AuthSkeleton } from '@/components/auth/AuthBits';
 import { LoginView } from '@/components/auth/LoginView';
+import { pageMetadata } from '@/lib/site';
 
-export const metadata: Metadata = { title: 'Sign in' };
+export const metadata: Metadata = pageMetadata({
+  path: '/login',
+  title: 'Sign in',
+  description: 'Sign in to TripSplit to see every trip you are part of, on any device, with a password, an email code or Google.',
+});
 
 export default function LoginPage() {
   return (
@@ -20,7 +25,7 @@ export default function LoginPage() {
       points={[
         'Every trip you are part of, on any device',
         'Sign in with your password, an email code or Google',
-        'Friends can add you to trips by your username',
+        'Friends can invite you to trips by your username',
       ]}
     >
       <Suspense fallback={<AuthSkeleton />}>

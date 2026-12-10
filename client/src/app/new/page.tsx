@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { SelectField, TextField } from '@/components/ui/Field';
 import { Card, Skeleton } from '@/components/ui/bits';
 import { useToast } from '@/components/ui/Toast';
+import { trackEvent } from '@/lib/analytics';
 import { ApiError, errorMessage } from '@/lib/api';
 import { COMMON_TIME_ZONES, browserTimeZone, issuesToFields } from '@/lib/forms';
 import { authHref } from '@/lib/nextPath';
@@ -54,6 +55,7 @@ export default function NewTripPage() {
     try {
       if (demo) demoStore.exit();
       const snapshot = await api.createTrip(parsed.data);
+      trackEvent('trip_create', { currency: snapshot.trip.currency });
       router.replace(`/t/${snapshot.trip.id}?invite=1`);
     } catch (error) {
       if (error instanceof ApiError) setErrors(error.fields);

@@ -11,6 +11,7 @@ import type {
   TripSnapshot,
   TripSummaryDto,
 } from '@tripsplit/shared';
+import { NOINDEX } from '../src/core/robots';
 import { stops } from '../src/db/schema';
 import { account, at, client, dayStart, setup, tripInput, type TestContext } from './helpers';
 
@@ -551,5 +552,19 @@ describe('demo sandbox', () => {
     expect(removed).toBeGreaterThanOrEqual(1);
     expect((await client(ctx.app, demo.personas[0].token).get(`/api/trips/${demo.tripId}`)).status).toBe(404);
     expect((await client(ctx.app, demo.personas[0].token).get('/api/me')).status).toBe(401);
+  });
+});
+
+describe('search engines', () => {
+  it('marks every API response as not for indexing', async () => {
+    const root = await client(ctx.app).get('/');
+    expect(root.status).toBe(200);
+    expect(root.headers['x-robots-tag']).toBe(NOINDEX);
+    const missing = await client(ctx.app).get('/robots.txt');
+    expect(missing.status).toBe(404);
+    expect(missing.headers['x-robots-tag']).toBe(NOINDEX);
+    const unauthorised = await client(ctx.app).get('/api/me');
+    expect(unauthorised.status).toBe(401);
+    expect(unauthorised.headers['x-robots-tag']).toBe(NOINDEX);
   });
 });

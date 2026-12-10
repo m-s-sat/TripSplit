@@ -5,14 +5,18 @@ import type { ReactNode } from 'react';
 import { Providers } from '@/components/Providers';
 import { SkipLink } from '@/components/ui/Landmarks';
 import { GTM_ENABLED, GTM_ID, gtmBootstrap, gtmNoscriptUrl } from '@/lib/analytics';
+import { SITE_DESCRIPTION, SITE_LANGUAGE, SITE_NAME, SITE_TITLE, SITE_URL, siteVerification, socialMetadata } from '@/lib/site';
 import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'TripSplit', template: '%s | TripSplit' },
-  description: 'Plan a multi-stop trip together, track shared costs live and settle up in the fewest payments.',
-  applicationName: 'TripSplit',
+  metadataBase: new URL(SITE_URL),
+  title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  ...socialMetadata({ title: SITE_TITLE, description: SITE_DESCRIPTION }),
+  verification: siteVerification(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION, process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION),
 };
 
 export const viewport: Viewport = {
@@ -24,7 +28,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang={SITE_LANGUAGE} className={jakarta.variable}>
       <body className="min-h-dvh font-sans antialiased" suppressHydrationWarning>
         {GTM_ENABLED ? (
           <noscript>
