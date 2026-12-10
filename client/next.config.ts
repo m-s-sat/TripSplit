@@ -8,19 +8,41 @@ const DEFAULT_API_URL = 'http://localhost:4000';
 const DEV_HOT_RELOAD_SOURCE = 'ws://localhost:*';
 const HSTS_MAX_AGE_SECONDS = 63_072_000;
 
+const GTM_ORIGIN = 'https://www.googletagmanager.com';
+const GTM_WILDCARD = 'https://*.googletagmanager.com';
+const GA_WILDCARD = 'https://*.google-analytics.com';
+const GA_ANALYTICS_WILDCARD = 'https://*.analytics.google.com';
+const GOOGLE_AVATARS = 'https://lh3.googleusercontent.com';
+const GSI_SCRIPT = 'https://accounts.google.com/gsi/client';
+const GSI_STYLE = 'https://accounts.google.com/gsi/style';
+const GSI_PATH = 'https://accounts.google.com/gsi/';
+
 const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API_URL).origin;
 const apiSocketOrigin = apiOrigin.replace(/^http/, 'ws');
 
-const connectSources = ["'self'", apiOrigin, apiSocketOrigin, ...(isProduction ? [] : [DEV_HOT_RELOAD_SOURCE])];
-const scriptSources = ["'self'", "'unsafe-inline'", ...(isProduction ? [] : ["'unsafe-eval'"])];
+const connectSources = [
+  "'self'",
+  apiOrigin,
+  apiSocketOrigin,
+  GA_WILDCARD,
+  GA_ANALYTICS_WILDCARD,
+  GTM_WILDCARD,
+  GSI_PATH,
+  ...(isProduction ? [] : [DEV_HOT_RELOAD_SOURCE]),
+];
+const scriptSources = ["'self'", "'unsafe-inline'", GTM_ORIGIN, GSI_SCRIPT, ...(isProduction ? [] : ["'unsafe-eval'"])];
+const styleSources = ["'self'", "'unsafe-inline'", GSI_STYLE];
+const imageSources = ["'self'", 'data:', 'blob:', GTM_ORIGIN, GA_WILDCARD, GTM_WILDCARD, GOOGLE_AVATARS];
+const frameSources = [GSI_PATH, GTM_ORIGIN];
 
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src ${scriptSources.join(' ')}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  `style-src ${styleSources.join(' ')}`,
+  `img-src ${imageSources.join(' ')}`,
   "font-src 'self' data:",
   `connect-src ${connectSources.join(' ')}`,
+  `frame-src ${frameSources.join(' ')}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

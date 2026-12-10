@@ -2,31 +2,28 @@
 
 import Link from 'next/link';
 import { LogOut, Plus } from 'lucide-react';
-import { Avatar } from '@/components/ui/bits';
-import { sessionStore } from '@/lib/session';
+import { demoStore, useSession } from '@/lib/session';
+import { AccountMenu } from './AccountMenu';
 import { Logo } from './Logo';
 
-const USER_AVATAR_COLOR = '#4338CA';
-const USER_AVATAR_SIZE = 34;
+const PLACEHOLDER_SIZE = 34;
 
-interface HomeHeaderProps {
-  userName: string | null;
-  inDemo: boolean;
-}
+export function HomeHeader() {
+  const { status, account, demo } = useSession();
 
-export function HomeHeader({ userName, inDemo }: HomeHeaderProps) {
   return (
-    <header className="flex items-center justify-between py-3 lg:py-6">
+    <header className="flex items-center justify-between gap-2 py-3 lg:py-6">
       <Logo />
-      <div className="flex items-center gap-2">
-        {inDemo ? (
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        {demo ? (
           <button
             type="button"
-            onClick={() => sessionStore.exitDemo()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-muted shadow-sm hover:text-ink"
+            onClick={() => demoStore.exit()}
+            aria-label="Exit demo"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-muted shadow-sm hover:text-ink"
           >
             <LogOut className="size-3.5" aria-hidden />
-            Exit demo
+            <span className="hidden sm:inline">Exit demo</span>
           </button>
         ) : null}
         <Link
@@ -35,7 +32,26 @@ export function HomeHeader({ userName, inDemo }: HomeHeaderProps) {
         >
           <Plus className="size-4" aria-hidden /> New trip
         </Link>
-        {userName !== null ? <Avatar name={userName} color={USER_AVATAR_COLOR} size={USER_AVATAR_SIZE} /> : null}
+        {status === 'authenticated' && account ? (
+          <AccountMenu account={account} />
+        ) : status === 'anonymous' ? (
+          <>
+            <Link
+              href="/login"
+              className="inline-flex h-9 items-center rounded-xl px-2.5 text-sm font-semibold text-ink transition hover:bg-ink/5 sm:h-10 sm:px-3.5"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex h-9 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white shadow-[0_6px_16px_rgb(67_56_202/0.25)] transition hover:bg-brand-dark sm:h-10 sm:px-4"
+            >
+              Sign up
+            </Link>
+          </>
+        ) : (
+          <span className="skeleton rounded-full" style={{ width: PLACEHOLDER_SIZE, height: PLACEHOLDER_SIZE }} aria-hidden />
+        )}
       </div>
     </header>
   );

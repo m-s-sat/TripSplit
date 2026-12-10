@@ -205,6 +205,10 @@ export const API_ERROR_CODES = [
   'LOCKED',
   'RATE_LIMITED',
   'INTERNAL',
+  'ACCOUNT_NOT_FOUND',
+  'TOKEN_EXPIRED',
+  'SESSION_REVOKED',
+  'EMAIL_UNAVAILABLE',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

@@ -1,10 +1,11 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ExpenseDto } from '@tripsplit/shared';
 import { Main } from '@/components/ui/Landmarks';
 import { ApiError } from '@/lib/api';
+import { authHref } from '@/lib/nextPath';
 import { useTripSnapshot } from '@/lib/queries';
 import { useSession } from '@/lib/session';
 import { memberMap } from '@/lib/trip';
@@ -29,7 +30,9 @@ interface TripShellProps {
 
 export function TripShell({ tripId, children }: TripShellProps) {
   const pathname = usePathname();
-  const { session, demo, ready } = useSession();
+  const router = useRouter();
+  const { viewer, demo, ready } = useSession();
+  const signInNeeded = ready && viewer === null;
   const query = useTripSnapshot(tripId);
   const snapshot = query.data;
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -37,7 +40,11 @@ export function TripShell({ tripId, children }: TripShellProps) {
   const invite = useInviteSheet(pathname);
 
   const names = useMemo(() => new Map((snapshot?.members ?? []).map((m) => [m.id, m.displayName])), [snapshot?.members]);
-  const { online, connected } = useRealtime(tripId, session?.token ?? null, snapshot?.me.memberId ?? null, names);
+  const { online, connected } = useRealtime(tripId, viewer?.id ?? null, snapshot?.me.memberId ?? null, names);
+
+  useEffect(() => {
+    if (signInNeeded) router.replace(authHref('/login', pathname));
+  }, [signInNeeded, pathname, router]);
 
   const openExpense = useCallback((expense?: ExpenseDto) => {
     setEditing(expense);
@@ -64,8 +71,8 @@ export function TripShell({ tripId, children }: TripShellProps) {
     };
   }, [snapshot, tripId, online, openExpense, openInvite]);
 
-  if (!ready || (session && query.isPending)) return <ShellSkeleton />;
-  if (!session || (query.error instanceof ApiError && query.error.status === FORBIDDEN_STATUS)) return <TripLocked />;
+  if (!ready || signInNeeded || query.isPending) return <ShellSkeleton />;
+  if (query.error instanceof ApiError && query.error.status === FORBIDDEN_STATUS) return <TripLocked />;
   if (query.isError || !view) return <TripLoadError error={query.error} onRetry={() => void query.refetch()} />;
 
   const { trip, members } = view.snapshot;

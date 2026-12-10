@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { PresenceEvent, TripChangedEvent } from '@tripsplit/shared';
 import { useToast } from '@/components/ui/Toast';
 import { queryKeys } from '@/lib/queries';
 import { realtime } from '@/lib/realtime';
@@ -13,17 +14,7 @@ export interface RealtimeState {
   connected: boolean;
 }
 
-interface TripChangedEvent {
-  tripId: string;
-  actorMemberId: string | null;
-}
-
-interface PresenceEvent {
-  tripId: string;
-  memberIds: string[];
-}
-
-export function useRealtime(tripId: string, token: string | null, meId: string | null, names: Map<string, string>): RealtimeState {
+export function useRealtime(tripId: string, viewerId: string | null, meId: string | null, names: Map<string, string>): RealtimeState {
   const client = useQueryClient();
   const toast = useToast();
   const [online, setOnline] = useState<ReadonlySet<string>>(new Set());
@@ -36,8 +27,8 @@ export function useRealtime(tripId: string, token: string | null, meId: string |
   }, [meId, names]);
 
   useEffect(() => {
-    if (!token) return;
-    const socket = realtime.connect(token);
+    if (!viewerId) return;
+    const socket = realtime.acquire(viewerId);
     const watch = () => socket.emit('trip:watch', tripId, () => undefined);
     const onConnect = () => {
       setConnected(true);
@@ -59,18 +50,21 @@ export function useRealtime(tripId: string, token: string | null, meId: string |
     };
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onDisconnect);
     socket.on('trip:changed', onChanged);
     socket.on('presence', onPresence);
     if (socket.connected) watch();
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onDisconnect);
       socket.off('trip:changed', onChanged);
       socket.off('presence', onPresence);
-      socket.emit('trip:unwatch', tripId);
+      if (socket.connected) socket.emit('trip:unwatch', tripId);
       if (refresh.current) window.clearTimeout(refresh.current);
+      realtime.release(viewerId);
     };
-  }, [tripId, token, client, toast]);
+  }, [tripId, viewerId, client, toast]);
 
   return { online, connected };
 }

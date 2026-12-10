@@ -13,3 +13,5 @@ export * from './report';
 export * from './schemas';
 export * from './realtime';
 export * from './demo';
+export * from './account';
+export * from './trie';

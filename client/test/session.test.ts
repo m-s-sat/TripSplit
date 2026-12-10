@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DemoPersona, DemoStartDto } from '@tripsplit/shared';
+import { headersOf, jsonResponse, stubFetch } from './http';
 
-const SESSION_KEY = 'tripsplit.session';
 const DEMO_KEY = 'tripsplit.demo';
 
 type StorageListener = (event: { key: string | null }) => void;
@@ -56,10 +56,10 @@ function installWindow(entries: Record<string, unknown> = {}): FakeWindow {
 
 async function loadSession() {
   vi.resetModules();
-  return import('@/lib/session');
+  const session = await import('@/lib/session');
+  const auth = await import('@/lib/auth');
+  return { ...session, authStore: auth.authStore };
 }
-
-const riya = { token: 'riya-token', user: { id: 'u-riya', name: 'Riya', upiId: 'riya@okaxis' } };
 
 function persona(name: string, role: DemoPersona['role'] = 'MEMBER'): DemoPersona {
   const id = name.toLowerCase();
@@ -67,70 +67,64 @@ function persona(name: string, role: DemoPersona['role'] = 'MEMBER'): DemoPerson
 }
 
 const demoStart: DemoStartDto = { tripId: 'demo-trip', personas: [persona('Aman', 'ADMIN'), persona('Neha')] };
+const storedDemo = { tripId: 'demo-trip', personas: demoStart.personas, activeMemberId: 'member-aman' };
+
+const riyaSession = {
+  accessToken: 'riya-access',
+  expiresAt: '2026-12-10T10:15:00.000Z',
+  mergedTrips: 0,
+  user: {
+    id: 'u-riya',
+    name: 'Riya',
+    upiId: 'riya@okaxis',
+    username: 'riya',
+    email: 'riya@example.com',
+    hasPassword: true,
+    googleLinked: false,
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  vi.setSystemTime(new Date('2026-12-10T10:00:00.000Z'));
+});
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-describe('session parsing', () => {
-  it('reports a not ready empty state on the server', async () => {
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot()).toEqual({ ready: false, session: null, demo: null });
-    expect(sessionStore.getServerSnapshot()).toEqual({ ready: false, session: null, demo: null });
-    expect(sessionStore.token()).toBeNull();
+describe('demo store parsing', () => {
+  it('reports a not loaded empty state on the server', async () => {
+    const { demoStore, currentToken } = await loadSession();
+    expect(demoStore.getSnapshot()).toEqual({ loaded: false, demo: null });
+    expect(demoStore.getServerSnapshot()).toEqual({ loaded: false, demo: null });
+    expect(demoStore.token()).toBeNull();
+    expect(currentToken()).toBeNull();
   });
 
-  it('loads a valid stored session', async () => {
-    installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot()).toEqual({ ready: true, session: riya, demo: null });
-    expect(sessionStore.token()).toBe('riya-token');
-  });
-
-  it('accepts a user without a UPI ID', async () => {
-    const session = { token: 't', user: { id: 'u', name: 'Karan', upiId: null } };
-    installWindow({ [SESSION_KEY]: session });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot().session).toEqual(session);
+  it('loads a valid stored demo', async () => {
+    installWindow({ [DEMO_KEY]: storedDemo });
+    const { demoStore } = await loadSession();
+    expect(demoStore.getSnapshot()).toEqual({ loaded: true, demo: storedDemo });
+    expect(demoStore.persona()?.name).toBe('Aman');
+    expect(demoStore.token()).toBe('token-aman');
   });
 
   it.each([
-    ['malformed JSON', '{"token":'],
-    ['a JSON string', '"riya-token"'],
+    ['malformed JSON', '{"tripId":'],
     ['null', 'null'],
-    ['a numeric token', JSON.stringify({ token: 42, user: riya.user })],
-    ['a missing user', JSON.stringify({ token: 't' })],
-    ['a user without a name', JSON.stringify({ token: 't', user: { id: 'u', upiId: null } })],
-    ['a user with a missing upiId', JSON.stringify({ token: 't', user: { id: 'u', name: 'Riya' } })],
-    ['a user with a numeric upiId', JSON.stringify({ token: 't', user: { id: 'u', name: 'Riya', upiId: 5 } })],
+    ['an unknown persona role', { ...storedDemo, personas: [{ ...persona('Aman'), role: 'OWNER' }] }],
+    ['a persona without a token', { ...storedDemo, personas: [{ ...persona('Aman'), token: undefined }] }],
+    ['personas that are not a list', { ...storedDemo, personas: {} }],
+    ['no personas', { ...storedDemo, personas: [] }],
+    ['a missing active member', { tripId: 'demo-trip', personas: demoStart.personas }],
   ])('rejects %s', async (_label, raw) => {
-    installWindow({ [SESSION_KEY]: raw });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot()).toEqual({ ready: true, session: null, demo: null });
-    expect(sessionStore.token()).toBeNull();
-  });
-
-  it('loads a valid demo state', async () => {
-    const demo = { tripId: 'demo-trip', personas: demoStart.personas, activeMemberId: 'member-aman', previous: riya };
-    installWindow({ [DEMO_KEY]: demo });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot().demo).toEqual(demo);
-  });
-
-  it.each([
-    ['an unknown persona role', { tripId: 'd', activeMemberId: 'm', personas: [{ ...persona('Aman'), role: 'OWNER' }], previous: null }],
-    [
-      'a persona without a token',
-      { tripId: 'd', activeMemberId: 'm', personas: [{ ...persona('Aman'), token: undefined }], previous: null },
-    ],
-    ['personas that are not a list', { tripId: 'd', activeMemberId: 'm', personas: {}, previous: null }],
-    ['an invalid previous session', { tripId: 'd', activeMemberId: 'm', personas: [], previous: { token: 1 } }],
-    ['a missing previous field', { tripId: 'd', activeMemberId: 'm', personas: [] }],
-  ])('rejects demo state with %s', async (_label, demo) => {
-    installWindow({ [DEMO_KEY]: demo, [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot().demo).toBeNull();
-    expect(sessionStore.getSnapshot().session).toEqual(riya);
+    installWindow({ [DEMO_KEY]: raw });
+    const { demoStore } = await loadSession();
+    expect(demoStore.getSnapshot()).toEqual({ loaded: true, demo: null });
+    expect(demoStore.token()).toBeNull();
   });
 
   it('survives storage that throws on read', async () => {
@@ -141,140 +135,119 @@ describe('session parsing', () => {
         },
       },
     });
-    const { sessionStore } = await loadSession();
-    expect(sessionStore.getSnapshot()).toEqual({ ready: true, session: null, demo: null });
+    const { demoStore } = await loadSession();
+    expect(demoStore.getSnapshot()).toEqual({ loaded: true, demo: null });
   });
 });
 
-describe('session updates', () => {
-  it('persists a new session and notifies subscribers', async () => {
+describe('demo store updates', () => {
+  it('starts as the first persona, persists and notifies', async () => {
     const fake = installWindow();
-    const { sessionStore } = await loadSession();
+    const { demoStore } = await loadSession();
     const listener = vi.fn();
-    const unsubscribe = sessionStore.subscribe(listener);
-    sessionStore.setSession(riya);
+    const unsubscribe = demoStore.subscribe(listener);
+    demoStore.start(demoStart);
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fake.storage.getItem(SESSION_KEY) ?? 'null')).toEqual(riya);
-    expect(sessionStore.getSnapshot().session).toEqual(riya);
+    expect(demoStore.getSnapshot().demo).toEqual(storedDemo);
+    expect(JSON.parse(fake.storage.getItem(DEMO_KEY) ?? 'null')).toEqual(storedDemo);
     unsubscribe();
     expect(fake.listeners.size).toBe(0);
-    sessionStore.setSession(null);
+    demoStore.exit();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(fake.storage.getItem(SESSION_KEY)).toBeNull();
-    expect(sessionStore.token()).toBeNull();
-  });
-
-  it('keeps the in memory session when storage writes fail', async () => {
-    const fake = installWindow();
-    fake.storage.failWrites = true;
-    const { sessionStore } = await loadSession();
-    expect(() => sessionStore.setSession(riya)).not.toThrow();
-    expect(sessionStore.token()).toBe('riya-token');
-  });
-
-  it('updates the stored user only when signed in', async () => {
-    const fake = installWindow();
-    const { sessionStore } = await loadSession();
-    sessionStore.updateUser({ id: 'u', name: 'Nobody', upiId: null });
-    expect(sessionStore.getSnapshot().session).toBeNull();
-    sessionStore.setSession(riya);
-    sessionStore.updateUser({ ...riya.user, upiId: 'riya@ybl' });
-    expect(sessionStore.getSnapshot().session).toEqual({ token: 'riya-token', user: { ...riya.user, upiId: 'riya@ybl' } });
-    expect(JSON.parse(fake.storage.getItem(SESSION_KEY) ?? 'null').user.upiId).toBe('riya@ybl');
-  });
-
-  it('reloads when another tab changes the session key', async () => {
-    const fake = installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    const listener = vi.fn();
-    sessionStore.subscribe(listener);
-    expect(sessionStore.token()).toBe('riya-token');
-    fake.storage.removeItem(SESSION_KEY);
-    fake.dispatch('unrelated.key');
-    expect(listener).not.toHaveBeenCalled();
-    expect(sessionStore.token()).toBe('riya-token');
-    fake.dispatch(SESSION_KEY);
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(sessionStore.token()).toBeNull();
-  });
-});
-
-describe('demo mode', () => {
-  it('switches into the first persona and remembers the previous session', async () => {
-    const fake = installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    sessionStore.startDemo(demoStart);
-    const state = sessionStore.getSnapshot();
-    expect(state.demo).toEqual({ tripId: 'demo-trip', personas: demoStart.personas, activeMemberId: 'member-aman', previous: riya });
-    expect(state.session).toEqual({ token: 'token-aman', user: { id: 'user-aman', name: 'Aman', upiId: 'aman@demo' } });
-    expect(JSON.parse(fake.storage.getItem(DEMO_KEY) ?? 'null').previous).toEqual(riya);
   });
 
   it('switches personas and ignores unknown member ids', async () => {
-    installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    sessionStore.startDemo(demoStart);
-    sessionStore.switchPersona('member-neha');
-    expect(sessionStore.getSnapshot().demo?.activeMemberId).toBe('member-neha');
-    expect(sessionStore.token()).toBe('token-neha');
-    sessionStore.switchPersona('member-ghost');
-    expect(sessionStore.getSnapshot().demo?.activeMemberId).toBe('member-neha');
-    expect(sessionStore.token()).toBe('token-neha');
+    installWindow();
+    const { demoStore } = await loadSession();
+    demoStore.switchPersona('member-neha');
+    expect(demoStore.getSnapshot().demo).toBeNull();
+    demoStore.start(demoStart);
+    demoStore.switchPersona('member-neha');
+    expect(demoStore.token()).toBe('token-neha');
+    demoStore.switchPersona('member-ghost');
+    expect(demoStore.getSnapshot().demo?.activeMemberId).toBe('member-neha');
   });
 
-  it('keeps the original session when a demo is restarted', async () => {
-    installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    sessionStore.startDemo(demoStart);
-    sessionStore.startDemo({ ...demoStart, tripId: 'demo-trip-2' });
-    expect(sessionStore.getSnapshot().demo?.previous).toEqual(riya);
-    expect(sessionStore.getSnapshot().demo?.tripId).toBe('demo-trip-2');
-  });
-
-  it('restores the previous session on exit', async () => {
-    const fake = installWindow({ [SESSION_KEY]: riya });
-    const { sessionStore } = await loadSession();
-    sessionStore.startDemo(demoStart);
-    sessionStore.exitDemo();
-    expect(sessionStore.getSnapshot()).toEqual({ ready: true, session: riya, demo: null });
+  it('clears the demo on exit', async () => {
+    const fake = installWindow({ [DEMO_KEY]: storedDemo });
+    const { demoStore } = await loadSession();
+    demoStore.exit();
+    expect(demoStore.getSnapshot()).toEqual({ loaded: true, demo: null });
     expect(fake.storage.getItem(DEMO_KEY)).toBeNull();
-    expect(JSON.parse(fake.storage.getItem(SESSION_KEY) ?? 'null')).toEqual(riya);
   });
 
-  it('signs out on exit when there was no previous session', async () => {
+  it('keeps the in memory demo when storage writes fail', async () => {
     const fake = installWindow();
-    const { sessionStore } = await loadSession();
-    sessionStore.startDemo(demoStart);
-    sessionStore.exitDemo();
-    expect(sessionStore.getSnapshot().session).toBeNull();
-    expect(fake.storage.getItem(SESSION_KEY)).toBeNull();
+    fake.storage.failWrites = true;
+    const { demoStore } = await loadSession();
+    expect(() => demoStore.start(demoStart)).not.toThrow();
+    expect(demoStore.token()).toBe('token-aman');
+  });
+
+  it('reloads when another tab changes the demo key', async () => {
+    const fake = installWindow({ [DEMO_KEY]: storedDemo });
+    const { demoStore } = await loadSession();
+    const listener = vi.fn();
+    demoStore.subscribe(listener);
+    expect(demoStore.token()).toBe('token-aman');
+    fake.storage.removeItem(DEMO_KEY);
+    fake.dispatch('unrelated.key');
+    expect(listener).not.toHaveBeenCalled();
+    fake.dispatch(DEMO_KEY);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(demoStore.token()).toBeNull();
+  });
+
+  it('builds a viewer user for a persona', async () => {
+    const { personaUser } = await loadSession();
+    expect(personaUser(persona('Neha'))).toEqual({ id: 'user-neha', name: 'Neha', upiId: 'neha@demo' });
   });
 });
 
-describe('ensureSession', () => {
-  it('reuses an existing session without calling the API', async () => {
-    installWindow({ [SESSION_KEY]: riya });
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const { ensureSession } = await loadSession();
-    await expect(ensureSession('Someone Else')).resolves.toEqual(riya);
-    expect(fetchSpy).not.toHaveBeenCalled();
+describe('current token and the shared api client', () => {
+  it('prefers the demo persona over the account', async () => {
+    installWindow();
+    const { authStore, demoStore, currentToken } = await loadSession();
+    authStore.signIn(riyaSession);
+    expect(currentToken()).toBe('riya-access');
+    demoStore.start(demoStart);
+    expect(currentToken()).toBe('token-aman');
+    demoStore.exit();
+    expect(currentToken()).toBe('riya-access');
   });
 
-  it('creates a guest session, stores it and sends the token on later calls', async () => {
-    const fake = installWindow();
-    const auth = { token: 'new-token', user: { id: 'u-new', name: 'Karan', upiId: null } };
-    const bodies: Array<{ url: string; init: RequestInit }> = [];
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      bodies.push({ url, init });
-      return new Response(JSON.stringify(bodies.length === 1 ? auth : []), { status: 200 });
+  it('refreshes the account token when it expires', async () => {
+    installWindow();
+    const calls = stubFetch((call) => {
+      if (call.url.endsWith('/auth/refresh')) return jsonResponse(200, { ...riyaSession, accessToken: 'riya-access-2' });
+      if (headersOf(call).Authorization === 'Bearer riya-access')
+        return jsonResponse(401, { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } });
+      return jsonResponse(200, []);
     });
-    const { api, ensureSession, sessionStore } = await loadSession();
-    await expect(ensureSession('Karan')).resolves.toEqual(auth);
-    expect(bodies[0].init.body).toBe(JSON.stringify({ name: 'Karan' }));
-    expect(sessionStore.token()).toBe('new-token');
-    expect(JSON.parse(fake.storage.getItem(SESSION_KEY) ?? 'null')).toEqual(auth);
-    await api.trips();
-    expect(bodies[1].init.headers).toMatchObject({ Authorization: 'Bearer new-token' });
+    const { api, authStore } = await loadSession();
+    authStore.signIn(riyaSession);
+    await expect(api.trips()).resolves.toEqual([]);
+    expect(calls.map((call) => call.url.split('/api')[1])).toEqual(['/trips', '/auth/refresh', '/trips']);
+    expect(authStore.token()).toBe('riya-access-2');
+  });
+
+  it('never refreshes or signs out the account for demo persona errors', async () => {
+    installWindow();
+    const calls = stubFetch(() => jsonResponse(401, { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } }));
+    const { api, authStore, demoStore } = await loadSession();
+    authStore.signIn(riyaSession);
+    demoStore.start(demoStart);
+    await expect(api.trips()).rejects.toMatchObject({ code: 'TOKEN_EXPIRED' });
+    expect(calls).toHaveLength(1);
+    expect(authStore.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('signs the account out when the session was revoked', async () => {
+    installWindow();
+    stubFetch(() => jsonResponse(401, { error: { code: 'SESSION_REVOKED', message: 'Signed in elsewhere' } }));
+    const { api, authStore } = await loadSession();
+    authStore.signIn(riyaSession);
+    await expect(api.me()).rejects.toMatchObject({ code: 'SESSION_REVOKED' });
+    expect(authStore.getSnapshot()).toEqual({ status: 'anonymous', user: null, notice: 'SIGNED_IN_ELSEWHERE' });
   });
 });

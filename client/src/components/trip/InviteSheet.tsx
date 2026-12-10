@@ -1,55 +1,73 @@
 'use client';
 
-import { useState } from 'react';
-import { Check, Copy, Share2 } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { useId } from 'react';
+import { Lock, Sparkles } from 'lucide-react';
 import { Sheet } from '@/components/ui/Sheet';
+import { PeopleSearch } from './invite/PeopleSearch';
+import { ShareInvite } from './invite/ShareInvite';
+import { useEmailInvites, type EmailInvites } from './invite/useEmailInvites';
+import { useTripView } from './TripContext';
 
-export function InviteSheet({ open, onClose, code, tripName }: { open: boolean; onClose: () => void; code: string; tripName: string }) {
-  const [copied, setCopied] = useState(false);
-  const link = typeof window === 'undefined' ? `/j/${code}` : `${window.location.origin}/j/${code}`;
-  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+interface InviteSheetProps {
+  open: boolean;
+  onClose: () => void;
+  code: string;
+  tripName: string;
+}
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  };
+interface AddPeopleProps {
+  invites: EmailInvites;
+}
 
-  const share = async () => {
-    try {
-      await navigator.share({ title: tripName, text: `Join "${tripName}" on TripSplit`, url: link });
-    } catch {
-      return;
-    }
-  };
+function AddPeople({ invites }: AddPeopleProps) {
+  const { snapshot, isClosed } = useTripView();
+  const headingId = useId();
+  const blocked = isClosed
+    ? { icon: Lock, text: 'This trip is closed, so nobody new can be added. An admin can reopen it from the report.' }
+    : snapshot.trip.isDemo
+      ? { icon: Sparkles, text: 'Adding people by username or email works on your own trips. Start one to invite your friends.' }
+      : null;
+
+  return (
+    <section aria-labelledby={headingId}>
+      <h3 id={headingId} className="mb-3 text-[15px] font-bold">
+        Add people
+      </h3>
+      {blocked ? (
+        <p className="flex items-start gap-2 rounded-[22px] bg-white p-4 text-[13px] text-muted shadow-[var(--shadow-card)]">
+          <blocked.icon className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+          {blocked.text}
+        </p>
+      ) : (
+        <PeopleSearch invites={invites} />
+      )}
+    </section>
+  );
+}
+
+export function InviteSheet({ open, onClose, code, tripName }: InviteSheetProps) {
+  const { tripId } = useTripView();
+  const invites = useEmailInvites(tripId);
+  const shareHeadingId = useId();
 
   return (
     <Sheet
       open={open}
       onClose={onClose}
       title="Invite your group"
-      description="Anyone with this link can join and pick the day they arrive."
+      description="Add friends by username or email, or share the link so anyone can join and pick the day they arrive."
     >
-      <div className="rounded-[22px] bg-white p-5 text-center shadow-[var(--shadow-card)]">
-        <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Invite code</p>
-        <p className="mt-1 font-mono text-4xl font-extrabold tracking-[0.2em] text-ink">{code}</p>
-        <p className="mt-3 break-all rounded-xl bg-paper px-3 py-2 text-[13px] text-muted">{link}</p>
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button variant="secondary" onClick={copy}>
-          {copied ? <Check className="size-4 text-gets" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-          {copied ? 'Copied' : 'Copy link'}
-        </Button>
-        <Button onClick={share} disabled={!canShare}>
-          <Share2 className="size-4" aria-hidden />
-          Share
-        </Button>
-      </div>
+      <AddPeople invites={invites} />
+      <section aria-labelledby={shareHeadingId} className="mt-6">
+        <div className="mb-4 flex items-center gap-3">
+          <span className="h-px flex-1 bg-line" aria-hidden />
+          <h3 id={shareHeadingId} className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">
+            Or share the invite link
+          </h3>
+          <span className="h-px flex-1 bg-line" aria-hidden />
+        </div>
+        <ShareInvite code={code} tripName={tripName} />
+      </section>
     </Sheet>
   );
 }

@@ -10,12 +10,12 @@ import { Main } from '@/components/ui/Landmarks';
 import { useSession } from '@/lib/session';
 
 export default function HomePage() {
-  const { session, demo, ready } = useSession();
-  const signedIn = ready && session !== null;
+  const { viewer, ready } = useSession();
+  const signedIn = ready && viewer !== null;
 
   return (
     <Main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))] sm:max-w-2xl lg:max-w-6xl lg:px-8">
-      <HomeHeader userName={signedIn ? session.user.name : null} inDemo={signedIn && demo !== null} />
+      <HomeHeader />
       <HomeHero />
 
       <div className="mt-4 flex flex-col lg:mt-10 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-10">

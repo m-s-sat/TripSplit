@@ -3,15 +3,18 @@
 import Link from 'next/link';
 import { ArrowRight, ChevronLeft, Plus, UserPlus } from 'lucide-react';
 import { formatDateShort, type MemberDto, type TripDto } from '@tripsplit/shared';
+import { Avatar } from '@/components/ui/bits';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import type { DemoState } from '@/lib/session';
+import { useSession, type DemoState } from '@/lib/session';
 import { PersonaSwitcher } from '../PersonaSwitcher';
 import { ACTIVE_STROKE, IDLE_STROKE, NAV } from './nav';
 import { PeopleLink } from './PeopleLink';
 
 const AVATAR_LIMIT = 5;
 const AVATAR_SIZE = 26;
+const PROFILE_AVATAR_SIZE = 24;
+const PROFILE_AVATAR_COLOR = '#4338CA';
 
 interface TripSidebarProps {
   trip: TripDto;
@@ -68,15 +71,25 @@ export function TripSidebar({
   onAddExpense,
   onInvite,
 }: TripSidebarProps) {
+  const { account } = useSession();
   return (
     <aside
       aria-label="Trip menu"
       className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-white/80 backdrop-blur lg:flex"
     >
-      <div className="px-5 pt-5">
+      <div className="flex items-center justify-between gap-2 px-5 pt-5">
         <Link href="/" className="inline-flex items-center gap-1 rounded-lg text-[13px] font-semibold text-muted transition hover:text-ink">
           <ChevronLeft className="size-4" aria-hidden /> All trips
         </Link>
+        {account ? (
+          <Link
+            href="/profile"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-[13px] font-semibold text-muted transition hover:bg-ink/5 hover:text-ink"
+          >
+            <Avatar name={account.name} color={PROFILE_AVATAR_COLOR} size={PROFILE_AVATAR_SIZE} />
+            Profile
+          </Link>
+        ) : null}
       </div>
       <div className="mx-4 mt-4 rounded-[22px] bg-ink p-4 text-white">
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/50">Trip</p>

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
-import { api, sessionStore } from '@/lib/session';
+import { api, demoStore } from '@/lib/session';
 
 export interface StartDemoState {
   start: () => Promise<void>;
@@ -20,7 +20,7 @@ export function useStartDemo(): StartDemoState {
     setStarting(true);
     try {
       const result = await api.startDemo();
-      sessionStore.startDemo(result);
+      demoStore.start(result);
       router.push(`/t/${result.tripId}`);
     } catch (error) {
       toast.error(errorMessage(error));

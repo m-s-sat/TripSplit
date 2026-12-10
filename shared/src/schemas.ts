@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  OTP_LENGTH,
+  OTP_REQUEST_PURPOSES,
+  looksLikeEmail,
+  normaliseEmail,
+  normaliseUsername,
+  passwordProblem,
+  usernameProblem,
+} from './account';
 import { CURRENCY_CODES } from './money';
 import { diffDays, isValidTimeZone } from './time';
 import { CATEGORIES, PARTICIPANT_KINDS, ROLES, SCOPES, SPLIT_TYPES, TRANSFER_METHODS, TRAVEL_MODES } from './types';
@@ -24,6 +33,67 @@ export const updateMeSchema = z.object({
     .refine((value) => value === '' || /^[\w.-]{2,}@[a-zA-Z][\w.-]*$/.test(value), 'Use a UPI ID like name@bank')
     .optional(),
 });
+
+export const usernameField = text()
+  .max(64, 'Use 20 characters or fewer')
+  .transform(normaliseUsername)
+  .superRefine((value, ctx) => {
+    const problem = usernameProblem(value);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
+
+export const emailField = text()
+  .trim()
+  .min(1, 'Required')
+  .max(254, 'That email is too long')
+  .refine(looksLikeEmail, 'Enter a valid email address')
+  .transform(normaliseEmail);
+
+export const passwordField = text().superRefine((value, ctx) => {
+  const problem = passwordProblem(value);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem });
+});
+
+const otpCode = text()
+  .trim()
+  .regex(new RegExp(`^\\d{${OTP_LENGTH}}$`), `Enter the ${OTP_LENGTH} digit code`);
+const guestToken = z.string().max(4096).optional();
+const opaqueToken = text().min(16).max(256);
+
+export const usernameCheckSchema = z.object({ username: text().max(64) });
+
+export const signupStartSchema = z.object({
+  name: name(40),
+  username: usernameField,
+  email: emailField,
+  password: passwordField,
+});
+
+export const signupVerifySchema = z.object({ email: emailField, code: otpCode, guestToken });
+
+export const loginSchema = z.object({
+  identifier: text().trim().min(1, 'Required').max(254, 'That is too long'),
+  password: text().min(1, 'Required').max(128, 'That is too long'),
+  guestToken,
+});
+
+export const otpRequestSchema = z.object({ email: emailField, purpose: z.enum(OTP_REQUEST_PURPOSES) });
+
+export const otpLoginSchema = z.object({ email: emailField, code: otpCode, guestToken });
+
+export const googleAuthSchema = z.object({ credential: text().min(20).max(8192), guestToken });
+
+export const googleSignupSchema = z.object({ signupToken: opaqueToken, username: usernameField, name: name(40), guestToken });
+
+export const resetVerifySchema = z.object({ email: emailField, code: otpCode });
+
+export const resetPasswordSchema = z.object({ resetToken: opaqueToken, password: passwordField });
+
+export const userSearchSchema = z.object({ q: text().trim().min(1, 'Required').max(254), tripId: id.optional() });
+
+export const addAccountMemberSchema = z.object({ userId: id, activeFrom: isoDateTime });
+
+export const emailInviteSchema = z.object({ email: emailField });
 
 const tripFields = {
   name: name(80),
@@ -200,3 +270,14 @@ export type UpsertLegInput = z.infer<typeof upsertLegSchema>;
 export type CreateExpenseInput = z.input<typeof createExpenseSchema>;
 export type UpdateExpenseInput = z.input<typeof updateExpenseSchema>;
 export type CreateTransferInput = z.input<typeof createTransferSchema>;
+export type SignupStartInput = z.input<typeof signupStartSchema>;
+export type SignupVerifyInput = z.input<typeof signupVerifySchema>;
+export type LoginInput = z.input<typeof loginSchema>;
+export type OtpRequestInput = z.input<typeof otpRequestSchema>;
+export type OtpLoginInput = z.input<typeof otpLoginSchema>;
+export type GoogleAuthInput = z.input<typeof googleAuthSchema>;
+export type GoogleSignupInput = z.input<typeof googleSignupSchema>;
+export type ResetVerifyInput = z.input<typeof resetVerifySchema>;
+export type ResetPasswordInput = z.input<typeof resetPasswordSchema>;
+export type AddAccountMemberInput = z.input<typeof addAccountMemberSchema>;
+export type EmailInviteInput = z.input<typeof emailInviteSchema>;

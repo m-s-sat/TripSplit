@@ -31,7 +31,7 @@ import {
   type MemberRow,
   type UserRow,
 } from '../db/schema';
-import type { TokenService } from '../core/auth';
+import type { TokenService } from '../core/tokens';
 import { dayPhrase } from '../utils/phrases';
 import type { MemberService } from './member.service';
 import type { TripService } from './trip.service';
@@ -253,7 +253,7 @@ export class DemoService {
             name: persona.name,
             color: member.color,
             role: member.role,
-            token: this.tokens.sign(user.id),
+            token: this.tokens.signDemo(user.id),
           };
         }),
       };

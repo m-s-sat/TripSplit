@@ -34,6 +34,12 @@ const journalSchema = z.object({
 const MIGRATIONS_TABLE =
   'CREATE TABLE IF NOT EXISTS "__migrations" ("tag" text PRIMARY KEY, "applied_at" timestamptz NOT NULL DEFAULT now())';
 const MIGRATION_LOCK = 727274;
+const VERIFY_FULL_ALIASES = /([?&]sslmode=)(prefer|require|verify-ca)(?=&|#|$)/i;
+
+export function explicitSslMode(databaseUrl: string): string {
+  if (/[?&]uselibpqcompat=true(?=&|#|$)/i.test(databaseUrl)) return databaseUrl;
+  return databaseUrl.replace(VERIFY_FULL_ALIASES, '$1verify-full');
+}
 
 export function findMigrationsDir(): string {
   const fromEnv = process.env.MIGRATIONS_DIR;
@@ -98,7 +104,7 @@ async function migratePostgres(pool: pg.Pool, migrations: Migration[]): Promise<
 export async function openDatabase(options: DatabaseOptions): Promise<Database> {
   const migrations = readMigrations();
   if (options.databaseUrl) {
-    const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 8, idleTimeoutMillis: 30_000 });
+    const pool = new pg.Pool({ connectionString: explicitSslMode(options.databaseUrl), max: 8, idleTimeoutMillis: 30_000 });
     await migratePostgres(pool, migrations);
     const db: Db = drizzlePg({ client: pool, schema });
     return { db, driver: 'postgres', close: () => pool.end() };

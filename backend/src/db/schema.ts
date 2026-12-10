@@ -28,13 +28,31 @@ const updatedAt = () => timestamp('updated_at', { withTimezone: true, mode: 'dat
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const money = (name: string) => bigint(name, { mode: 'number' });
 
-export const users = pgTable('users', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  upiId: text('upi_id'),
-  isDemo: boolean('is_demo').notNull().default(false),
-  createdAt: createdAt(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    upiId: text('upi_id'),
+    isDemo: boolean('is_demo').notNull().default(false),
+    createdAt: createdAt(),
+    username: text('username'),
+    email: text('email'),
+    passwordHash: text('password_hash'),
+    googleId: text('google_id'),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    tokenVersion: integer('token_version').notNull().default(0),
+    refreshHash: text('refresh_hash'),
+    refreshPrevHash: text('refresh_prev_hash'),
+    refreshRotatedAt: instant('refresh_rotated_at'),
+    refreshExpiresAt: instant('refresh_expires_at'),
+  },
+  (t) => [
+    uniqueIndex('users_username_idx').on(t.username),
+    uniqueIndex('users_email_idx').on(t.email),
+    uniqueIndex('users_google_id_idx').on(t.googleId),
+  ],
+);
 
 export const trips = pgTable(
   'trips',
@@ -72,6 +90,7 @@ export const members = pgTable(
     color: text('color').notNull(),
     joinedAt: createdAt(),
     version: integer('version').notNull().default(0),
+    hiddenAt: instant('hidden_at'),
   },
   (t) => [uniqueIndex('members_trip_user_idx').on(t.tripId, t.userId), index('members_user_idx').on(t.userId)],
 );

@@ -17,6 +17,16 @@ export class TripController extends TripScopedController {
     this.send(res, await this.trips.listForUser(this.userId(req)));
   };
 
+  history = async (req: Request, res: Response): Promise<void> => {
+    this.send(res, await this.trips.history(this.userId(req)));
+  };
+
+  remove = async (req: Request, res: Response): Promise<void> => {
+    const removal = await this.trips.remove(this.param(req, 'tripId'), this.userId(req));
+    this.publisher.notifyAccounts(removal.notices);
+    this.send(res, removal.result);
+  };
+
   create = async (req: Request, res: Response): Promise<void> => {
     const userId = this.userId(req);
     const input = validate(createTripSchema, req.body);

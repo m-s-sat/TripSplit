@@ -1,46 +1,35 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
-import type { DemoPersona, DemoStartDto, UserDto } from '@tripsplit/shared';
+import { useMemo, useSyncExternalStore } from 'react';
+import type { AccountDto, DemoPersona, DemoStartDto, UserDto } from '@tripsplit/shared';
 import { ApiClient } from './api';
-
-export interface Session {
-  token: string;
-  user: UserDto;
-}
+import { authStore, type AuthNotice, type AuthStatus } from './auth';
 
 export interface DemoState {
   tripId: string;
   personas: DemoPersona[];
   activeMemberId: string;
-  previous: Session | null;
+}
+
+export interface DemoSnapshot {
+  loaded: boolean;
+  demo: DemoState | null;
 }
 
 export interface SessionState {
   ready: boolean;
-  session: Session | null;
+  status: AuthStatus;
+  account: AccountDto | null;
+  viewer: UserDto | null;
   demo: DemoState | null;
+  notice: AuthNotice | null;
 }
 
-const SESSION_KEY = 'tripsplit.session';
 const DEMO_KEY = 'tripsplit.demo';
-const SERVER_STATE: SessionState = { ready: false, session: null, demo: null };
+const SERVER_DEMO: DemoSnapshot = { loaded: false, demo: null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-function isUser(value: unknown): value is UserDto {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    (value.upiId === null || typeof value.upiId === 'string')
-  );
-}
-
-function isSession(value: unknown): value is Session {
-  return isRecord(value) && typeof value.token === 'string' && isUser(value.user);
 }
 
 function isPersona(value: unknown): value is DemoPersona {
@@ -55,49 +44,42 @@ function isPersona(value: unknown): value is DemoPersona {
   );
 }
 
-function isDemo(value: unknown): value is DemoState {
-  return (
-    isRecord(value) &&
-    typeof value.tripId === 'string' &&
-    typeof value.activeMemberId === 'string' &&
-    Array.isArray(value.personas) &&
-    value.personas.every(isPersona) &&
-    (value.previous === null || isSession(value.previous))
-  );
+function parseDemo(value: unknown): DemoState | null {
+  if (!isRecord(value) || typeof value.tripId !== 'string' || typeof value.activeMemberId !== 'string') return null;
+  if (!Array.isArray(value.personas) || value.personas.length === 0 || !value.personas.every(isPersona)) return null;
+  return { tripId: value.tripId, personas: value.personas, activeMemberId: value.activeMemberId };
 }
 
-function read<T>(key: string, guard: (value: unknown) => value is T): T | null {
+function readDemo(): DemoState | null {
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return guard(parsed) ? parsed : null;
+    const raw = window.localStorage.getItem(DEMO_KEY);
+    return raw ? parseDemo(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
 }
 
-function write(key: string, value: object | null): void {
+function writeDemo(demo: DemoState | null): void {
   try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(value));
+    if (demo === null) window.localStorage.removeItem(DEMO_KEY);
+    else window.localStorage.setItem(DEMO_KEY, JSON.stringify(demo));
   } catch {
     return;
   }
 }
 
-class SessionStore {
-  private state: SessionState = SERVER_STATE;
-  private loaded = false;
+export function personaUser(persona: DemoPersona): UserDto {
+  return { id: persona.userId, name: persona.name, upiId: `${persona.name.toLowerCase()}@demo` };
+}
+
+export class DemoStore {
+  private state: DemoSnapshot = SERVER_DEMO;
   private readonly listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === SESSION_KEY || event.key === DEMO_KEY) {
-        this.loaded = false;
-        this.emit();
-      }
+      if (event.key === DEMO_KEY) this.set(readDemo());
     };
     window.addEventListener('storage', onStorage);
     return () => {
@@ -106,83 +88,69 @@ class SessionStore {
     };
   };
 
-  getSnapshot = (): SessionState => {
-    if (!this.loaded && typeof window !== 'undefined') {
-      this.loaded = true;
-      this.state = { ready: true, session: read(SESSION_KEY, isSession), demo: read(DEMO_KEY, isDemo) };
-    }
+  getSnapshot = (): DemoSnapshot => {
+    if (!this.state.loaded && typeof window !== 'undefined') this.state = { loaded: true, demo: readDemo() };
     return this.state;
   };
 
-  getServerSnapshot = (): SessionState => SERVER_STATE;
+  getServerSnapshot = (): DemoSnapshot => SERVER_DEMO;
+
+  persona(): DemoPersona | null {
+    const demo = this.getSnapshot().demo;
+    return demo?.personas.find((p) => p.memberId === demo.activeMemberId) ?? null;
+  }
 
   token(): string | null {
-    return this.getSnapshot().session?.token ?? null;
+    return this.persona()?.token ?? null;
   }
 
-  setSession(session: Session | null): void {
-    write(SESSION_KEY, session);
-    this.update({ session });
-  }
-
-  updateUser(user: UserDto): void {
-    const current = this.getSnapshot().session;
-    if (current) this.setSession({ ...current, user });
-  }
-
-  startDemo(demo: DemoStartDto): void {
-    const state = this.getSnapshot();
-    const previous = state.demo ? state.demo.previous : state.session;
-    const first = demo.personas[0];
-    const next: DemoState = { tripId: demo.tripId, personas: demo.personas, activeMemberId: first.memberId, previous };
-    write(DEMO_KEY, next);
-    this.state = { ...this.state, demo: next };
-    this.setSession(this.personaSession(first));
+  start(result: DemoStartDto): void {
+    this.set({ tripId: result.tripId, personas: result.personas, activeMemberId: result.personas[0].memberId });
   }
 
   switchPersona(memberId: string): void {
     const demo = this.getSnapshot().demo;
-    const persona = demo?.personas.find((p) => p.memberId === memberId);
-    if (!demo || !persona) return;
-    const next: DemoState = { ...demo, activeMemberId: memberId };
-    write(DEMO_KEY, next);
-    this.state = { ...this.state, demo: next };
-    this.setSession(this.personaSession(persona));
+    if (!demo || !demo.personas.some((p) => p.memberId === memberId)) return;
+    this.set({ ...demo, activeMemberId: memberId });
   }
 
-  exitDemo(): void {
-    const demo = this.getSnapshot().demo;
-    write(DEMO_KEY, null);
-    this.state = { ...this.state, demo: null };
-    this.setSession(demo?.previous ?? null);
+  exit(): void {
+    this.set(null);
   }
 
-  private personaSession(persona: DemoPersona): Session {
-    return { token: persona.token, user: { id: persona.userId, name: persona.name, upiId: `${persona.name.toLowerCase()}@demo` } };
-  }
-
-  private update(patch: Partial<SessionState>): void {
-    this.state = { ...this.getSnapshot(), ...patch };
-    this.emit();
-  }
-
-  private emit(): void {
+  private set(demo: DemoState | null): void {
+    writeDemo(demo);
+    this.state = { loaded: true, demo };
     for (const listener of this.listeners) listener();
   }
 }
 
-export const sessionStore = new SessionStore();
-export const api = new ApiClient(() => sessionStore.token());
+export const demoStore = new DemoStore();
 
-export function useSession(): SessionState {
-  return useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot, sessionStore.getServerSnapshot);
+export function currentToken(): string | null {
+  return demoStore.token() ?? authStore.token();
 }
 
-export async function ensureSession(name: string): Promise<Session> {
-  const existing = sessionStore.getSnapshot().session;
-  if (existing) return existing;
-  const auth = await api.guest(name);
-  const session: Session = { token: auth.token, user: auth.user };
-  sessionStore.setSession(session);
-  return session;
+export const api = new ApiClient(currentToken, {
+  refresh: () => (demoStore.token() ? Promise.resolve(false) : authStore.refresh()),
+  rejected: (code) => {
+    if (!demoStore.token()) authStore.rejected(code);
+  },
+});
+
+export function useSession(): SessionState {
+  const auth = useSyncExternalStore(authStore.subscribe, authStore.getSnapshot, authStore.getServerSnapshot);
+  const demo = useSyncExternalStore(demoStore.subscribe, demoStore.getSnapshot, demoStore.getServerSnapshot);
+  return useMemo(() => {
+    const active = demo.demo;
+    const persona = active?.personas.find((p) => p.memberId === active.activeMemberId) ?? null;
+    return {
+      ready: demo.loaded && (persona !== null || auth.status !== 'loading'),
+      status: auth.status,
+      account: auth.user,
+      viewer: persona ? personaUser(persona) : auth.user,
+      demo: active,
+      notice: auth.notice,
+    };
+  }, [auth, demo]);
 }

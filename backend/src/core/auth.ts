@@ -1,47 +1,44 @@
 import type { Request, RequestHandler } from 'express';
-import jwt from 'jsonwebtoken';
-import { UnauthorizedError } from './errors';
+import type { AccessGate, AuthFailure } from '../services/access-gate';
+import { SessionRevokedError, TokenExpiredError, UnauthorizedError } from './errors';
 
 declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      sessionVersion?: number | null;
+      authError?: AuthFailure;
     }
   }
 }
 
-export class TokenService {
-  constructor(private readonly secret: string) {}
-
-  sign(userId: string): string {
-    return jwt.sign({}, this.secret, { subject: userId, expiresIn: '180d', algorithm: 'HS256' });
-  }
-
-  verify(token: string): string | null {
-    try {
-      const decoded = jwt.verify(token, this.secret, { algorithms: ['HS256'] });
-      if (typeof decoded === 'string') return null;
-      return typeof decoded.sub === 'string' && decoded.sub.length > 0 ? decoded.sub : null;
-    } catch {
-      return null;
-    }
-  }
-
-  fromHeader(header: string | undefined): string | null {
-    if (!header || !header.startsWith('Bearer ')) return null;
-    return this.verify(header.slice(7).trim());
-  }
+export function bearerToken(header: string | undefined): string | null {
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  return token.length > 0 ? token : null;
 }
 
-export function authenticate(tokens: TokenService): RequestHandler {
-  return (req, _res, next) => {
-    const userId = tokens.fromHeader(req.headers.authorization);
-    if (userId) req.userId = userId;
+export function authenticate(gate: AccessGate): RequestHandler {
+  return async (req, _res, next) => {
+    const token = bearerToken(req.headers.authorization);
+    if (!token) {
+      next();
+      return;
+    }
+    const result = await gate.check(token);
+    if (result.ok) {
+      req.userId = result.userId;
+      req.sessionVersion = result.version;
+    } else {
+      req.authError = result.error;
+    }
     next();
   };
 }
 
 export function requireUser(req: Request): string {
-  if (!req.userId) throw new UnauthorizedError();
-  return req.userId;
+  if (req.userId) return req.userId;
+  if (req.authError === 'TOKEN_EXPIRED') throw new TokenExpiredError();
+  if (req.authError === 'SESSION_REVOKED') throw new SessionRevokedError();
+  throw new UnauthorizedError();
 }

@@ -1,7 +1,7 @@
 import type { TripSnapshot } from '@tripsplit/shared';
 import type { RealtimeHub } from '../realtime/hub';
 import type { SnapshotService } from './snapshot.service';
-import type { TripChange } from './types';
+import type { AccountNotice, TripChange } from './types';
 
 export class TripChangePublisher {
   constructor(
@@ -11,6 +11,10 @@ export class TripChangePublisher {
 
   notify(change: TripChange): void {
     this.hub.notify(change);
+  }
+
+  notifyAccounts(notices: AccountNotice[]): void {
+    for (const notice of notices) this.hub.notifyUser(notice.userId, notice.event);
   }
 
   async publish(change: TripChange): Promise<TripSnapshot> {

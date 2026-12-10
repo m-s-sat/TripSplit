@@ -1,13 +1,13 @@
 # TripSplit
 
-A collaborative planner for group trips. The group builds a multi-stop route together, logs shared expenses as they happen, sees live balances, and settles up at the end in the fewest possible payments.
+A collaborative planner for group trips. The group builds a multi-stop route together, logs shared expenses as they happen, sees live balances, and settles up at the end in the fewest possible payments. Everyone has an account with a username, so friends can be added to a trip by name and every trip stays in one place on any device.
 
 People can join late or leave early. An expense is only split between the people who were on the trip when it happened, so the person who arrives on Day 4 never pays for Day 1 dinners.
 
 | | |
 | --- | --- |
 | **Live app** | https://tripsplit.ms-sat.live (press **Try the live demo**) |
-| **API health check** | https://tripsplit-api-c0ft.onrender.com/api/health |
+| **API health check** | https://www.tripsplit-api.ms-sat.live/api/health |
 | **Source code** | https://github.com/m-s-sat/TripSplit |
 | **User guide** | [Markdown](docs/user-guide.md) and [PDF](docs/TripSplit-User-Guide.pdf) |
 
@@ -34,6 +34,8 @@ The API runs on Render's free plan, so the first request after a quiet spell can
 - [Data model](#data-model)
 - [API reference](#api-reference)
 - [Realtime](#realtime)
+- [Accounts and sessions](#accounts-and-sessions)
+- [Inviting people and trip history](#inviting-people-and-trip-history)
 - [The shared engine](#the-shared-engine)
 - [How the hard parts work](#how-the-hard-parts-work)
 - [Frontend](#frontend)
@@ -48,7 +50,9 @@ The API runs on Render's free plan, so the first request after a quiet spell can
 
 ## Try it
 
-Open the app and press **Try the live demo**. You get a private copy of a finished six-day Rajasthan road trip with four friends: Riya, Karan (who leaves after Day 5), Neha (who joins on Day 4) and Aman. Use the name switcher to view the trip as each person. Open the trip in two browser tabs to watch changes arrive live. Demo trips are deleted automatically after 48 idle hours.
+Open the app and press **Try the live demo**. No account is needed. You get a private copy of a finished six-day Rajasthan road trip with four friends: Riya, Karan (who leaves after Day 5), Neha (who joins on Day 4) and Aman. Use the name switcher to view the trip as each person. Open the trip in two browser tabs to watch changes arrive live. Demo trips are deleted automatically after 48 idle hours.
+
+To plan a real trip, press **Create an account**. Sign up with a username, your email and a password (a 6 digit code confirms the email), or with Google.
 
 ## Chosen vertical
 
@@ -76,7 +80,9 @@ Open the app and press **Try the live demo**. You get a private copy of a finish
 | Area | What you can do |
 | --- | --- |
 | Route | Add stops anywhere in the route, reorder them, give each stop arrival and departure times and notes and see how long you stay there, pick a travel mode for each leg, see distance and travel time per leg, get timing warnings, and get a shorter stop order suggested |
-| People | Join with a six-letter code from any day, set a leaving day, rejoin later, add friends who are not on the app, claim a spot someone added for you, and manage admins |
+| Accounts | Sign up with a username (checked live as you type), email and password, or with Google. Sign in with a password or a code sent by email, reset a forgotten password by email, and stay signed in on one device at a time |
+| People | Add friends straight away by searching their username or email, invite an email that has no account yet, join with a six-letter code from any day, set a leaving day, rejoin later, add friends who are not on the app, claim a spot someone added for you, and manage admins |
+| Profile | Edit your name, username and UPI ID, see the history of every trip you are part of with your balance in each, and delete or remove a trip once it is settled |
 | Expenses | Split equally, by shares or by exact amounts, exclude people, mark fixed bookings that include anyone, tag a stop, and see each person's share live before saving. Admins can include someone in an expense from outside their dates. Deleting can be undone |
 | Balances | Live net balance per person, a day slider that replays balances at the end of any day, and payments recorded by UPI or cash |
 | Settlement | The minimum number of payments to settle everyone, with a one-tap UPI payment link when the payee has saved a UPI ID |
@@ -92,6 +98,16 @@ Section 4 of the brief is the base. Everything below goes beyond it, and all of 
 | Extra | What it adds |
 | --- | --- |
 | Real-time sync | Changes reach everyone in the trip within a moment over Socket.io, with faces showing who is online. The brief's minimum is refresh-based sync |
+| Accounts with usernames | Sign up with a unique username, an email confirmed by a 6 digit code, and a password. Trips joined as a guest in the same browser before accounts existed move into the new account |
+| Live username check | Availability is checked while you type, with a short debounce, against an in-memory prefix tree (trie) of every username, and taken names come with free suggestions |
+| Google sign in | One tap with Google. Signing in with a Google account that has no TripSplit account opens sign up with the name and email filled in |
+| Email codes | Sign in with a code sent by email instead of a password, and reset a forgotten password the same way. Emails use a branded HTML template |
+| One device at a time | Signing in on a new device signs the old one out at once, over the socket, with no refresh |
+| Find people by username or email | One search box finds people by username or email as you type, adds them to the trip in one tap, says when a username is not found, and offers to email an invite to an address with no account |
+| Trip history | A profile page lists every trip you are part of, upcoming first, with your balance and the date it will be cleaned up |
+| Automatic cleanup | Trips are deleted automatically 90 days after they end |
+| Delete only when settled | An admin can delete a trip for everyone once everyone is settled, and a member can remove it from their own history once their own balance is zero |
+| Analytics | Google Tag Manager and Google Analytics on the production site |
 | Pre-filled live demo | A private copy of the sample Rajasthan trip for every visitor, with a switcher to view it as each of the four friends |
 | Split by shares | Besides equal and exact amounts, someone can take two or more shares of an expense |
 | Live split preview | Each person's share is shown before the expense is saved, worked out by the same engine the server uses |
@@ -124,8 +140,8 @@ Section 4 of the brief is the base. Everything below goes beyond it, and all of 
 
 This follows the sample scenario in the brief. The live demo is this same trip, already finished.
 
-1. **Create the trip.** Aman presses **Start a new trip** and enters the name, origin (Delhi), destination (Udaipur), dates (Day 1 to 6), base currency and time zone. The origin and destination become the pinned first and last stops, and Aman becomes the trip admin.
-2. **Invite.** **Invite your group** shows a link (`/j/<code>`) and the six-letter invite code. Riya and Karan open the link, type their name and pick the day they join. No password is needed.
+1. **Create the trip.** Aman signs in, presses **Start a new trip** and enters the name, origin (Delhi), destination (Udaipur), dates (Day 1 to 6), base currency and time zone. The origin and destination become the pinned first and last stops, and Aman becomes the trip admin.
+2. **Invite.** In **Invite your group** Aman types `@riya` and adds Riya in one tap, and she sees the trip at once. Karan has no account yet, so Aman types his email and sends him an invite. The sheet also shows a link (`/j/<code>`) and the six-letter invite code. Karan opens the link, creates an account and picks the day he joins.
 3. **Plan the route.** On **Route** they add Jaipur and Pushkar between the ends and pick a mode for each leg: train, car or cab, bus. Each leg shows an estimated distance and travel time, and each stop holds arrival and departure times, the length of the stay and notes. See [Travel modes, times and warnings](#travel-modes-times-and-warnings).
 4. **Fixed costs up front.** Aman adds the Jaipur hotel (9,000) with **Choose people**, ticks the three of them and marks it **Booked for exactly these people**.
 5. **Expenses as they happen.** Riya adds dinner (2,400) on Day 2 with **Everyone there**. The sheet shows 800 each before it is saved. See [Splitting money fairly to the paisa](#splitting-money-fairly-to-the-paisa).
@@ -182,13 +198,19 @@ TripSplit makes a number of decisions from the trip's own context: dates, who is
 | Your place in the settlement plan | The overview balance card names your next step, such as "Pay Riya 1,200", "Collect 800 from Neha" or "Settle up in 2 payments" | [overview page](client/src/app/t/%5BtripId%5D/page.tsx) |
 | Payee's UPI ID, trip currency and who is paying | **Pay with UPI** appears only on your own payments, in INR trips, to someone who saved a UPI ID, with the amount filled in | [SettlePlan.tsx](client/src/components/trip/SettlePlan.tsx), `upiLink` in [trip.ts](client/src/lib/trip.ts) |
 | Today's date when the demo starts | The demo trip is dated so that it ended the day before you opened it, so every screen shows a finished trip | `demoStartDate` in [demo.ts](shared/src/demo.ts) |
+| A username being typed | Says whether it is free, too short, reserved or taken, and offers free variants of a taken name | `usernameProblem` in [account.ts](shared/src/account.ts), `UsernameIndexService` in [username-index.service.ts](backend/src/services/username-index.service.ts) |
+| What was typed in the invite search | A `@name` or plain word searches usernames by prefix, an address with `@` and a dot searches emails, and a half-typed email gets a hint to finish it | `classifySearch` in [search.ts](client/src/lib/search.ts), `PeopleService` in [people.service.ts](backend/src/services/people.service.ts) |
+| Balances and your role when you remove a trip | An admin deletes the trip for everyone once all balances are zero. A member removes it from their own history once their own balance is zero. Otherwise the reason is shown, such as "You still owe 1,200" | `TripService.remove` and `history` in [trip.service.ts](backend/src/services/trip.service.ts) |
+| A sign in with an account that does not exist | Opens sign up with the email, password or Google details already filled in | [authFlow.ts](client/src/lib/authFlow.ts), [authDraft.ts](client/src/lib/authDraft.ts) |
 
 ## Assumptions
 
 | Assumption | What it means in practice |
 | --- | --- |
 | One base currency per trip | Chosen from nine currencies when the trip is created. Every amount is stored as whole minor units (paise, cents, yen) in `bigint` columns. There is no conversion between currencies |
-| Guest sessions, no passwords | Typing a name creates a guest user. Identity is an HS256 signed token valid for 180 days, kept in that browser's `localStorage`, so identity is per device and browser. On a new device a person joins again |
+| Accounts, one device at a time | Everyone except demo visitors has an account with a unique username and a verified email, and signs in with a password, an email code or Google. A session is a 15 minute access token kept in memory plus a 30 day refresh token in an httpOnly cookie. Signing in on another device ends the older session |
+| Trips are kept for 90 days | A trip is deleted automatically 90 days after its end date. The profile shows the date for each trip |
+| Removing a trip needs settled balances | Nobody can lose track of money they owe or are owed: deleting needs everyone settled, and hiding a trip from your own history needs your own balance at zero |
 | The expense's date decides who shares it | By default an expense is split between the people on the trip at that instant. Including someone outside their dates is an explicit admin action |
 | Times are local trip times | Each trip has one IANA time zone, the creator's browser zone by default. Days, expense times and stop times are entered and counted in that zone on every device |
 | Joining and leaving are by day in the app | Joining from Day 4 means from 00:00 on Day 4 in trip time. Leaving after Day 5 means until 00:00 on Day 6. The API stores exact instants |
@@ -197,18 +219,18 @@ TripSplit makes a number of decisions from the trip's own context: dates, who is
 | Settlement exactness has a limit | The plan is the proven minimum while a connected group has at most 18 people with open balances after exact pairs are removed. Bigger groups get a greedy plan, and the report then leaves out the **Proven minimum** label |
 | Payments are recorded, not processed | TripSplit records the UPI or cash payments members enter. It never moves money: **Pay with UPI** only opens a `upi://` link in the payer's UPI app |
 | Everyone collaborates | Any member can edit the route, expenses and payments, add people who are not on the app, and change their own dates. Trip settings, roles, closing and reopening, other people's dates and including someone outside their dates need an admin |
-| Free hosting | The API runs on Render's free plan, so the first request after a quiet spell can take up to a minute. Presence and socket rooms live in memory on a single API instance |
+| Free hosting | The API runs on Render's free plan, so the first request after a quiet spell can take up to a minute. Presence and socket rooms live in memory on a single API instance, while session versions, email codes and the username index are shared through Redis |
 
 ## Requirements checklist
 
-Every item of Sections 4 and 5 of the brief, where it lives, and the test that covers it. Test files: **engine** [shared/test/engine.test.ts](shared/test/engine.test.ts), **edge** [shared/test/edge-cases.test.ts](shared/test/edge-cases.test.ts), **demo** [shared/test/demo.test.ts](shared/test/demo.test.ts), **api** [backend/test/api.test.ts](backend/test/api.test.ts), **realtime** [backend/test/realtime.test.ts](backend/test/realtime.test.ts).
+Every item of Sections 4 and 5 of the brief, where it lives, and the test that covers it. Test files: **engine** [shared/test/engine.test.ts](shared/test/engine.test.ts), **edge** [shared/test/edge-cases.test.ts](shared/test/edge-cases.test.ts), **demo** [shared/test/demo.test.ts](shared/test/demo.test.ts), **api** [backend/test/api.test.ts](backend/test/api.test.ts), **realtime** [backend/test/realtime.test.ts](backend/test/realtime.test.ts), **social** [backend/test/social.test.ts](backend/test/social.test.ts).
 
 ### Section 4: core requirements
 
 | # | Requirement | Implemented in | Tested by |
 | --- | --- | --- | --- |
 | 4.1.1 | Create a trip with name, origin, destination, dates and base currency | `createTripSchema` in [shared/src/schemas.ts](shared/src/schemas.ts), [backend/src/services/trip.service.ts](backend/src/services/trip.service.ts), [client/src/app/new/page.tsx](client/src/app/new/page.tsx) | api: *creates a trip with pinned start and end*. engine: *validates trips and expenses* |
-| 4.1.2 | Invite by shareable link or join code | [backend/src/services/invite.service.ts](backend/src/services/invite.service.ts), [backend/src/utils/join-code.ts](backend/src/utils/join-code.ts), [client/src/components/trip/InviteSheet.tsx](client/src/components/trip/InviteSheet.tsx), [join page](client/src/app/j/%5Bcode%5D/page.tsx) | api: *shows a public preview and is idempotent on rejoin*, *lets someone claim a placeholder added by the group* |
+| 4.1.2 | Invite by shareable link or join code | [backend/src/services/invite.service.ts](backend/src/services/invite.service.ts), [backend/src/utils/join-code.ts](backend/src/utils/join-code.ts), [client/src/components/trip/InviteSheet.tsx](client/src/components/trip/InviteSheet.tsx), [join page](client/src/app/j/%5Bcode%5D/page.tsx). Also by username or email: [people.service.ts](backend/src/services/people.service.ts), [trip/invite](client/src/components/trip/invite) | api: *shows a public preview and is idempotent on rejoin*, *lets someone claim a placeholder added by the group*. social: user search, adding an account to a trip and email invites |
 | 4.1.3 | Join an ongoing trip at any time, with the join time recorded | `members.joined_at` and `member_periods.active_from` in [backend/src/db/schema.ts](backend/src/db/schema.ts), [invite.service.ts](backend/src/services/invite.service.ts) | api: *creates a trip with pinned start and end* (Neha active from Day 4), *does not charge a late joiner for earlier expenses* |
 | 4.1.4 | Mark someone as left from a point, so later expenses skip them | [backend/src/services/member.service.ts](backend/src/services/member.service.ts), [client/src/components/trip/MemberSheet.tsx](client/src/components/trip/MemberSheet.tsx), [shared/src/eligibility.ts](shared/src/eligibility.ts) | api: *stops charging someone after they leave and again after they rejoin*. edge: *leaver is not charged after exit* |
 | 4.1.5 | Trip Admin and Member roles | [backend/src/services/access.service.ts](backend/src/services/access.service.ts) | api: *keeps at least one admin and limits who can edit whom*, *locks changes until reopened and only admins can close*, *only lets an admin include someone anyway* |
@@ -251,9 +273,10 @@ Every item of Sections 4 and 5 of the brief, where it lives, and the test that c
 
 | Package | Stack |
 | --- | --- |
-| `shared` | TypeScript, zod schemas, the split and settlement engine, route maths, `fractional-indexing`, Vitest |
-| `backend` | Node 20.12+, Express 5, Drizzle ORM, Postgres through `pg` or embedded PGlite, Socket.io 4, JWT guest sessions, helmet, compression, express-rate-limit, esbuild, Vitest and Supertest |
-| `client` | Next.js 16 App Router, React 19, Tailwind CSS 4, TanStack Query 5, Socket.io client, lucide icons, Vitest |
+| `shared` | TypeScript, zod schemas, the split and settlement engine, route maths, the username prefix tree, `fractional-indexing`, Vitest |
+| `backend` | Node 20.12+, Express 5, Drizzle ORM, Postgres through `pg` or embedded PGlite, Socket.io 4, JWT access tokens with rotating refresh tokens, scrypt password hashing, Redis through ioredis, Nodemailer, Google ID token checks, helmet, compression, express-rate-limit, esbuild, Vitest and Supertest |
+| `client` | Next.js 16 App Router, React 19, Tailwind CSS 4, TanStack Query 5, Socket.io client, Google Identity Services, Google Tag Manager, lucide icons, Vitest |
+| Services | Neon Postgres, Redis Cloud, Brevo SMTP, Google OAuth, Render and Vercel |
 | Tooling | ESLint 9 with typescript-eslint, react-hooks and jsx-a11y, Prettier, GitHub Actions |
 
 The repository is an npm workspaces monorepo. TypeScript runs in strict mode in all three packages, and ESLint treats `no-explicit-any` as an error, so the code base has no `any` types.
@@ -286,10 +309,16 @@ flowchart LR
   end
 
   DB[(Postgres on Neon or PGlite)]
+  KV[(Redis or in-memory store)]
+  MAIL[SMTP mail]
+  GOOGLE[Google sign in keys]
 
-  RQ -- HTTPS JSON --> MW
+  RQ -- HTTPS JSON and refresh cookie --> MW
   SC <-- WebSocket --> HUB
   S --> DB
+  S --> KV
+  S --> MAIL
+  S --> GOOGLE
 ```
 
 Three packages make up the app:
@@ -330,13 +359,14 @@ Socket events never carry trip contents. They only say that something changed, o
 
 | Layer | Folder | Job |
 | --- | --- | --- |
-| Entry | `index.ts`, `server.ts` | Loads `.env` when present, reads config, opens the database, runs migrations, starts HTTP and Socket.io, schedules demo cleanup, shuts down cleanly on SIGINT and SIGTERM |
+| Entry | `index.ts`, `server.ts` | Loads `.env` when present, reads config, opens the database, runs migrations, loads the username index, starts HTTP and Socket.io, schedules demo cleanup and the 90 day retention sweep every hour, shuts down cleanly on SIGINT and SIGTERM |
 | App | `app.ts` | Builds the Express app and its middleware |
 | Container | `container.ts` | Creates every service and controller once and wires their dependencies by constructor injection |
 | Routes | `routes/` | Map URLs to controller methods. No logic |
 | Controllers | `controllers/` | Read the user and route params, validate the body with the shared zod schema, call one service method, and send the result |
 | Services | `services/` | Business rules, permission checks, transactions, optimistic locking and activity logging |
-| Core | `core/` | Token service, auth middleware, error classes, the error handler and the validation helper |
+| Core | `core/` | Token service, password hashing, the refresh cookie, auth middleware, error classes, the error handler and the validation helper |
+| Infrastructure | `infra/` | The key value store (Redis, or memory for development and tests), the mailer (SMTP, the console in development, or off), the Google ID token verifier and the clock |
 | Database | `db/` | Drizzle schema, the database client for Postgres or PGlite, the migrator and database error helpers |
 | Mappers | `mappers/dto.ts` | Turn database rows into the DTOs defined in `shared` |
 | Realtime | `realtime/hub.ts` | Socket.io server, trip rooms and presence |
@@ -348,9 +378,18 @@ Controllers extend `Controller`, which provides `userId(req)`, `param(req, name)
 | Service | Responsibility |
 | --- | --- |
 | `AccessService` | Finds the caller's membership in a trip and enforces three levels: member, editable (trip is open) and admin |
-| `AuthService` | Creates guest users, reads and updates the profile (name and UPI ID) |
-| `TripService` | Lists my trips, creates a trip with its start and end stops, edits details, closes and reopens |
-| `InviteService` | Join preview by code, joining as a new person, and claiming a spot someone added |
+| `AuthService` | Username checks, sign up with an email code, sign in with a password or an email code, and password reset |
+| `AccountService` | Reads and updates the account (name, username, UPI ID) and creates accounts |
+| `SessionService` | Starts a session by bumping the account's token version, rotates refresh tokens, and ends sessions |
+| `SessionVersions`, `AccessGate` | Cache each account's current token version in the store, and check every access token against it, so an old device is refused at once |
+| `OtpService` | Sends and checks 6 digit email codes with expiry, attempt limits and resend cooldowns |
+| `UsernameIndexService` | Keeps every username in a prefix tree for instant checks and suggestions, synced between API instances over Redis |
+| `GoogleAuthService` | Signs in with a verified Google ID token, links Google to an existing account with the same email, or starts Google sign up |
+| `GuestMergeService` | Moves trips joined as a guest before accounts existed into the new account |
+| `PeopleService` | Searches accounts by username prefix or exact email for the invite sheet |
+| `RetentionService` | Deletes trips 90 days after they end |
+| `TripService` | Lists my trips and my trip history, creates a trip with its start and end stops, edits details, closes and reopens, and deletes or hides a settled trip |
+| `InviteService` | Join preview by code, joining as a new person, claiming a spot someone added, and email invites |
 | `MemberService` | Adds people who are not on the app, edits names, join and leave days and roles with a version check, and rejoin |
 | `RouteService` | Stops, moves, reordering, legs and order key rebalancing |
 | `ExpenseService` | Create (idempotent), update with version check, soft delete and restore, and the admin-only rule for including someone outside their dates |
@@ -366,11 +405,11 @@ Applied in this order:
 
 1. `trust proxy` so rate limits see the real client address behind Render's proxy.
 2. `helmet` for security headers, and `x-powered-by` removed.
-3. CORS limited to `CORS_ORIGINS`, with preflight responses cached for 10 minutes.
+3. CORS limited to `CORS_ORIGINS`, with credentials allowed for the refresh cookie and preflight responses cached for 10 minutes.
 4. `compression`, which gzips responses for clients that accept it.
 5. JSON bodies up to 200 kB.
-6. `authenticate`, which reads a Bearer token if present and sets `req.userId`.
-7. Rate limits: 40 requests per 10 minutes on `/api/auth`, 20 per 10 minutes on `/api/demo`, and 600 per minute on the rest of `/api`.
+6. `authenticate`, which reads a Bearer access or demo token if present, checks the account's token version, and sets `req.userId`. An expired token is reported as `TOKEN_EXPIRED` and a token from a replaced session as `SESSION_REVOKED`.
+7. Rate limits: 120 requests per minute on the live username check and user search, 40 per 10 minutes on the rest of `/api/auth`, 20 per 10 minutes on `/api/demo`, and 600 per minute on the rest of `/api`. Email codes have their own limits, described under [Accounts and sessions](#accounts-and-sessions).
 8. The routes, then a JSON 404 handler and the error handler.
 
 ### Snapshots
@@ -409,14 +448,18 @@ Every error response has the same shape:
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `BAD_REQUEST`, `VALIDATION` | Invalid JSON, bad parameters, or a body that fails its zod schema. `fields` maps each field to its message |
-| 401 | `UNAUTHORIZED` | No token, an invalid token, or the user no longer exists |
+| 401 | `UNAUTHORIZED` | No token, an invalid token, a wrong password or code, or the user no longer exists |
+| 401 | `TOKEN_EXPIRED` | The 15 minute access token has run out. The client refreshes it and retries once |
+| 401 | `SESSION_REVOKED` | The account signed in on another device, signed out, or changed its password |
 | 403 | `FORBIDDEN` | Not a member of the trip, or the action needs an admin |
 | 404 | `NOT_FOUND` | The trip, person, stop or expense does not exist |
-| 409 | `CONFLICT` | Someone else changed the same thing first, or a name was already claimed |
+| 404 | `ACCOUNT_NOT_FOUND` | No account for that username or email. The sign in page sends the person to sign up |
+| 409 | `CONFLICT` | Someone else changed the same thing first, a name was already claimed, a username or email is taken, or a trip is not settled yet |
 | 413 | `BAD_REQUEST` | Body larger than 200 kB |
 | 423 | `LOCKED` | The trip is closed |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL` | Anything unexpected. Details are logged, never sent |
+| 503 | `EMAIL_UNAVAILABLE` | The server has no SMTP settings, so it cannot send codes or invites |
 
 ## Data model
 
@@ -440,6 +483,15 @@ erDiagram
   users {
     text id PK
     text name
+    text username UK
+    text email UK
+    text password_hash
+    text google_id UK
+    boolean email_verified
+    int token_version
+    text refresh_hash
+    text refresh_prev_hash
+    timestamptz refresh_expires_at
     text upi_id
     boolean is_demo
   }
@@ -461,6 +513,7 @@ erDiagram
     text display_name
     text role
     text color
+    timestamptz hidden_at
     int version
   }
   member_periods {
@@ -533,35 +586,53 @@ erDiagram
 Notes on the model:
 
 - **Money** is stored as whole minor units (paise, cents) in `bigint` columns, so there are no floating point errors. Each currency knows its number of decimals, and yen has none.
+- **Accounts** live on the `users` row. Username, email and Google ID each have a unique index. Passwords are stored only as scrypt hashes. `token_version` goes up on every sign in, which ends the older session. The refresh token is stored only as a SHA-256 hash, with the previous hash kept for 30 seconds so two tabs refreshing at once both succeed. Demo personas and older guest users have no username or email.
+- **Hidden trips.** `members.hidden_at` removes a trip from one person's history without deleting it for anyone else.
 - **Members and users are separate.** A member belongs to one trip. `user_id` is empty for someone added by the group who is not on the app, and is filled in when that person claims their spot. A unique index on `(trip_id, user_id)` stops one user joining a trip twice.
 - **Member periods** let one person have several stretches on a trip, such as leaving on Day 3 and rejoining on Day 5. An empty `active_until` means until the end.
 - **Participants** have a `kind`: `SELECTED` for a custom split, `EXCLUDED` to leave someone out of an everyone split, and `FORCED_IN` to charge someone who was not on the trip at the time. Only an admin can add a `FORCED_IN` row. `weight` holds shares, and `exact_minor` holds exact amounts.
 - **Soft deletes** on stops, expenses and transfers (`deleted_at`) make Undo possible and keep history intact.
 - **Version columns** count edits. Edits to trips, people, stops and expenses must send the version they started from.
 - **Order keys** on stops are fractional index strings, described below.
-- **Indexes** cover the join code (unique), each trip's expenses by time, activity by time, and demo trips by last update for cleanup.
+- **Indexes** cover the join code (unique), username, email and Google ID (unique), each trip's expenses by time, activity by time, and demo trips by last update for cleanup.
 
 ## API reference
 
-All routes are under `/api`. Everything except `health`, `auth/guest`, `demo/start` and the join preview needs `Authorization: Bearer <token>`. Every trip route checks that the caller is a member of that trip.
+All routes are under `/api`. Everything except `health`, the `auth` routes, `demo/start` and the join preview needs `Authorization: Bearer <token>`. Every trip route checks that the caller is a member of that trip. `/auth/refresh` and `/auth/logout` read the refresh cookie and need the `X-TripSplit-Client: web` header, which a plain form on another site cannot send.
 
 | Method | Path | Who | Returns |
 | --- | --- | --- | --- |
 | GET | `/health` | Anyone | `{ ok: true, time }`, used by the Render health check |
-| POST | `/auth/guest` | Anyone | A new user and a token |
-| GET | `/me` | Signed in | My profile |
-| PATCH | `/me` | Signed in | Update my name or UPI ID |
+| GET | `/auth/username?username=` | Anyone | Whether a username is free, the reason if not, and free suggestions |
+| POST | `/auth/signup` | Anyone | Checks the username, email and password, and emails a 6 digit code |
+| POST | `/auth/signup/verify` | Anyone | Creates the account from the code and starts a session |
+| POST | `/auth/login` | Anyone | Signs in with a username or email and a password |
+| POST | `/auth/otp` | Anyone | Emails a code to sign in or to reset a password |
+| POST | `/auth/otp/verify` | Anyone | Signs in with an emailed code |
+| POST | `/auth/google` | Anyone | Signs in with a Google ID token, or returns a sign up ticket when there is no account |
+| POST | `/auth/google/signup` | Anyone | Finishes Google sign up with a username |
+| POST | `/auth/password/verify` | Anyone | Exchanges a reset code for a short-lived reset ticket |
+| POST | `/auth/password/reset` | Anyone | Sets a new password, signs in and signs out every other device |
+| POST | `/auth/refresh` | Refresh cookie | A new access token, with the refresh token rotated |
+| POST | `/auth/logout` | Refresh cookie | Ends the session and clears the cookie |
+| GET | `/me` | Signed in | My account |
+| PATCH | `/me` | Signed in | Update my name, username or UPI ID |
+| GET | `/me/trips` | Signed in | My trip history with balances, whether each can be removed, and when it will be cleaned up |
+| GET | `/users/search?q=&tripId=` | Signed in | People by username prefix or exact email, marked if already on the trip |
 | POST | `/demo/start` | Anyone | A new demo trip with four personas and their tokens |
 | GET | `/trips` | Signed in | My trips with totals and my balance |
 | POST | `/trips` | Signed in | Create a trip. Returns its snapshot |
 | GET | `/trips/:tripId` | Member | Trip snapshot |
 | PATCH | `/trips/:tripId` | Admin | Edit trip details (versioned) |
+| DELETE | `/trips/:tripId` | Member | An admin deletes a settled trip for everyone. A member with a zero balance removes it from their own history |
 | POST | `/trips/:tripId/close` | Admin | Close and lock the trip |
 | POST | `/trips/:tripId/reopen` | Admin | Reopen the trip |
 | GET | `/trips/:tripId/report` | Member | Totals, categories, days, plan and debt counts |
 | GET | `/join/:code` | Anyone | Trip preview and the people who can be claimed |
 | POST | `/join/:code` | Signed in | Join as a new person or claim a spot |
+| POST | `/trips/:tripId/invites/email` | Member | Email an invite link to an address with no account |
 | POST | `/trips/:tripId/members` | Member | Add someone who is not on the app |
+| POST | `/trips/:tripId/members/account` | Member | Add an existing account to the trip. They see it at once |
 | PATCH | `/trips/:tripId/members/:memberId` | Self or admin | Name, join and leave days, role (versioned) |
 | POST | `/trips/:tripId/members/:memberId/rejoin` | Self or admin | Start a new active period |
 | POST | `/trips/:tripId/stops` | Member | Add a stop between two stops |
@@ -581,20 +652,88 @@ Every route that changes a trip returns the new `TripSnapshot`. While a trip is 
 
 ## Realtime
 
-Socket.io runs on the same port as the API. The client sends its JWT in the handshake (`auth.token`), and connections without a valid token are refused.
+Socket.io runs on the same port as the API. The client sends its access or demo token in the handshake (`auth.token`), and connections without a valid, current token are refused.
 
 | Direction | Event | Payload | Meaning |
 | --- | --- | --- | --- |
 | Client to server | `trip:watch` | `tripId`, ack | Join the trip's room. The server checks membership first and replies `{ ok, error? }` |
 | Client to server | `trip:unwatch` | `tripId` | Leave the room |
-| Server to client | `trip:changed` | `{ tripId, type, actorMemberId, at }` | Something changed. `type` is one of 21 activity types such as `EXPENSE_ADDED` |
+| Server to client | `trip:changed` | `{ tripId, type, actorMemberId, at }` | Something changed. `type` is one of the activity types such as `EXPENSE_ADDED` |
 | Server to client | `presence` | `{ tripId, memberIds }` | Who has the trip open right now |
+| Server to client | `account:trip` | `{ tripId, tripName, change, byName }` | Someone added you to a trip, or deleted a trip you were in. Your trip list updates and a toast says who |
+| Server to client | `session:revoked` | `{ reason, at }` | This session ended because the account signed in elsewhere, signed out or changed its password. The socket is then closed |
 
-- Each trip has a room named `trip:<id>`.
+- Each trip has a room named `trip:<id>`, and each account has a room named `user:<id>` for `account:trip` and `session:revoked`.
 - Presence counts connections per member, so a person with two tabs open stays online until both close.
 - The client waits 120 ms after a `trip:changed` event before refetching, so a burst of changes causes one request. It shows "Name just made a change" only for other people's changes.
 - When the connection drops, a Reconnecting label appears. On reconnect the client watches the trip again and refetches.
 - Event names and payloads are typed once in `shared/src/realtime.ts` and used by both the server and the client.
+
+## Accounts and sessions
+
+### Signing up and signing in
+
+| Way in | How it works |
+| --- | --- |
+| Username, email and password | The username is checked while you type. Submitting emails a 6 digit code, and entering it creates the account and signs you in |
+| Password | Sign in with your username or email and password. If no account matches, sign up opens with what you typed already filled in |
+| Email code | **Email me a code instead** sends a 6 digit code that signs you in without a password |
+| Google | Google Identity Services returns a signed ID token. The API checks its signature against Google's published keys, its audience, issuer and expiry, and that the email is verified. A known Google account signs in, an account with the same email gets Google linked to it, and a new person goes to sign up with their name and email filled in and a username suggested |
+| Forgot password | A code sent by email gives a short-lived reset ticket. Setting the new password signs you in and signs out every other device |
+
+### Live username check
+
+Every username is held in a prefix tree (trie) in each API instance, loaded from the database at start and kept in step across instances over Redis pub/sub. The sign up field waits for a short pause in typing, then asks `GET /auth/username`, which answers from memory without touching the database. A taken name comes back with free variants, found by walking the tree. Usernames are 3 to 20 lowercase letters, digits, dots and underscores, starting with a letter, and a list of reserved names such as `admin` is refused. The unique index on `users.username` is the final guard if two people claim the same name at the same moment. The tree is `PrefixTrie` in [shared/src/trie.ts](shared/src/trie.ts).
+
+### Access and refresh tokens
+
+| Token | Lifetime | Where it lives | What it does |
+| --- | --- | --- | --- |
+| Access token | 15 minutes | Browser memory only | An HS256 JWT sent as `Authorization: Bearer` and in the socket handshake. It carries the account's token version |
+| Refresh token | 30 days | An httpOnly, Secure cookie named `tripsplit_rt`, sent only to `/api/auth` | Exchanged for a new access token. Every use rotates it, and the server stores only its SHA-256 hash |
+
+The browser refreshes once for all tabs: Web Locks make sure only one tab calls `/auth/refresh` at a time, and a BroadcastChannel shares the new token with the other tabs. A request that fails with `TOKEN_EXPIRED` refreshes and retries once. A short network failure keeps you signed in and tries again 15 seconds later.
+
+### One device at a time
+
+Every sign in increases the account's `token_version`. The current version is cached in Redis, and every request and socket connection is checked against it, so a token from an older session is refused straight away with `SESSION_REVOKED`. At the same moment the hub sends `session:revoked` to the old device's account room and closes its sockets, so the old device shows "You signed in on another device" without a refresh. Signing out and changing a password work the same way.
+
+### Email codes
+
+Codes are 6 digits from `crypto.randomInt`, stored only as an HMAC and valid for 10 minutes. Each code allows 5 tries, a new one can be sent after 60 seconds, and an address gets at most 8 codes an hour. The code and invite emails share one branded HTML layout and each has a plain text copy, in [templates.ts](backend/src/infra/mail/templates.ts).
+
+### Redis
+
+Redis holds the short-lived shared state: cached token versions, email codes and their counters, Google sign up tickets, the username sync channel and the lock that makes sure only one instance runs the hourly cleanup. Without `REDIS_URL` the API uses an in-memory store with the same interface, which is what development and the tests use.
+
+## Inviting people and trip history
+
+### One search box
+
+The invite sheet has one input for both usernames and emails, searched as you type with a short debounce:
+
+| You type | What happens |
+| --- | --- |
+| `@riy` or `riy` | Usernames starting with `riy` from the prefix tree, with **Add** next to each one, or **On this trip** if they are already in |
+| A username nobody has | **Username not found** |
+| `riya@exam` | **Keep typing the full email** |
+| A full email with an account | That person, ready to add |
+| A full email with no account | **Invite** sends an email with the join link, then shows it as sent with a countdown before it can be sent again |
+
+Adding an account puts them on the trip from the chosen day, and they get the trip in their list with a toast at once, over their account room. The join link and the six-letter code still work for anyone.
+
+### Profile and trip history
+
+`/profile` shows your account and every trip you are part of, upcoming trips first. Each card shows your role, your balance, whether the trip is settled and the date it will be cleaned up.
+
+| Who | Can remove the trip when | What happens |
+| --- | --- | --- |
+| Admin | Everyone in the trip is settled | The trip is deleted for everyone, and each member gets a toast |
+| Member | Their own balance is zero | The trip is hidden from their history only |
+
+### Cleanup after 90 days
+
+Once an hour the API deletes every trip whose end date is more than 90 days ago. A Redis lock makes sure only one API instance runs the sweep.
 
 ## The shared engine
 
@@ -611,6 +750,8 @@ Socket.io runs on the same port as the API. The client sends its JWT in the hand
 | `report.ts` | Totals, average per day, spend by category and by day |
 | `time.ts` | Trip days in the trip's own time zone, without a date library |
 | `schemas.ts` | zod schemas for every request body, used by the server to validate and by the client forms |
+| `account.ts` | Username, email and password rules, reserved names, token lifetimes, the retention date and account DTOs |
+| `trie.ts` | `PrefixTrie`: add, remove, exact lookup, prefix search in alphabetical order, and the first free name from a list of candidates |
 | `types.ts`, `realtime.ts` | DTOs, enums, error codes and socket event types |
 | `demo.ts` | The demo trip data |
 | `hash.ts` | A small stable hash and ID comparison for deterministic results |
@@ -679,7 +820,11 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 | Path | Page |
 | --- | --- |
 | `/` | Home: a preview of a trip, my trips, join with a code, the demo button and how it works |
-| `/new` | Start a new trip |
+| `/signup` | Create an account with a live username check, an email code, or Google |
+| `/login` | Sign in with a password, an email code or Google |
+| `/forgot` | Reset a password with an email code |
+| `/profile` | My account and the history of all my trips |
+| `/new` | Start a new trip (needs an account) |
 | `/j/[code]` | Join a trip from an invite link |
 | `/t/[tripId]` | Trip overview |
 | `/t/[tripId]/route` | Route planner |
@@ -690,9 +835,10 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 
 ### State and data
 
-- **Session.** `lib/session.ts` keeps the token and user in `localStorage`, checks what it reads with type guards, and exposes it through `useSyncExternalStore`. In the demo it also keeps every persona's token, so switching person swaps the token without a new sign in.
+- **Session.** `lib/auth.ts` holds the account and the access token in memory in an `AuthStore`, exposed through `useSyncExternalStore`. On load it asks `/auth/refresh` for a token, but only when a `localStorage` flag says this browser was signed in, so a first visit makes no auth request. Refreshes are single flight across tabs (Web Locks), and sign in, sign out and a revoked session reach every tab through a BroadcastChannel. `lib/session.ts` adds the demo store, which keeps every persona's token so switching person swaps the token without a new sign in, and `useSession()` gives pages one view of who is signed in.
+- **Account events.** `AccountRealtime` keeps a socket open for the signed in account, so being added to a trip, a deleted trip and a revoked session all arrive without a refresh.
 - **Server state.** TanStack Query caches one snapshot per trip and user. `useTripMutation` writes the snapshot that a change returns straight into the cache, refreshes the trip list, and shows a toast. On a conflict or a locked trip it refetches and explains what happened.
-- **API client.** `lib/api.ts` is a typed class over `fetch`. Errors become an `ApiError` with the status, code and field messages from the server.
+- **API client.** `lib/api.ts` is a typed class over `fetch`. Errors become an `ApiError` with the status, code and field messages from the server. A `TOKEN_EXPIRED` answer refreshes the token and retries once, and `SESSION_REVOKED` signs the browser out with a notice.
 - **Trip shell.** `TripShell` loads the snapshot, connects the socket through the `useRealtime` hook, tracks presence and connection state, and provides a `TripContext` with the snapshot, members by ID, me, admin and closed flags, who is online, and actions to open the expense and invite sheets.
 - **Small, single-purpose modules.** Big screens are split into a hook for state (`useExpenseDraft`, `useRoutePlan`, `useInviteSheet`), pure functions for rules and payloads (`expense/validation.ts`, `expense/payload.ts`, `route/plan.ts`) and small presentational components, so the rules are testable without React.
 - **The engine in the browser.** The expense sheet runs `resolveExpense` on every keystroke to show each person's share before saving. The balance slider uses `buildTimeline` and `balancesAt`. The route page runs `optimiseOrder`, `itineraryWarnings` and `groupPlaces`. None of these need a request.
@@ -709,7 +855,10 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 
 ## Security
 
-- **Sessions.** No passwords are stored. A guest session is an HS256 JWT valid for 180 days, and the verifier only accepts HS256. In production the API refuses to start without a `JWT_SECRET` of at least 32 characters.
+- **Sessions.** Access tokens are HS256 JWTs valid for 15 minutes, kept in memory and never in `localStorage`, and the verifier only accepts HS256. Refresh tokens live in an httpOnly, Secure cookie scoped to `/api/auth`, are rotated on every use and are stored only as SHA-256 hashes. Refresh and sign out also need the `X-TripSplit-Client` header, which cross-site forms cannot send. In production the API refuses to start without a `JWT_SECRET` of at least 32 characters.
+- **One device per account.** A token version checked on every request and socket connection ends an older session at once, and a password reset ends every other session.
+- **Passwords and codes.** Passwords are hashed with scrypt and a random salt and compared in constant time. Email codes are stored as HMACs, expire after 10 minutes and are limited in tries and sends.
+- **Google.** ID tokens are checked against Google's published RS256 keys, with the audience, issuer, expiry and verified email all checked on the server.
 - **Authorisation.** Every trip request and every socket `trip:watch` checks membership in the database. Admin actions and closed trips are enforced in the services, not only hidden in the UI. For example, including someone in an expense outside their dates returns `403` for a member, and the UI offers it only to admins.
 - **Input.** Every body is validated with zod. Route parameters are length checked, and bodies are capped at 200 kB.
 - **API transport and headers.** helmet headers, a CORS allowlist from `CORS_ORIGINS`, and the same allowlist for Socket.io.
@@ -717,17 +866,17 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 
   | Header | Setting |
   | --- | --- |
-  | `Content-Security-Policy` | `frame-ancestors 'none'`, and `connect-src` limited to the app itself and the API, including its `wss:` socket |
+  | `Content-Security-Policy` | `frame-ancestors 'none'`, and `connect-src` limited to the app itself, the API including its `wss:` socket, Google sign in and Google Analytics |
   | `Strict-Transport-Security` | HTTPS only (HSTS) |
   | `X-Content-Type-Options` | `nosniff` |
   | `Referrer-Policy` | Limits what the browser sends to other sites |
   | `Permissions-Policy` | Turns off browser features the app does not use |
   | `X-Frame-Options` | Stops other sites framing the app, for older browsers |
 
-- **Abuse limits.** Separate rate limits for sign in, demo creation and the rest of the API.
+- **Abuse limits.** Separate rate limits for sign in, the live username check and user search, demo creation and the rest of the API, plus per-address limits on email codes.
 - **Invite codes.** Six characters from a 32-letter alphabet without look-alikes (no I, O, 0 or 1), generated with `crypto.randomBytes`, and unique per trip.
 - **Errors.** Unexpected errors are logged on the server and the client only sees a generic message.
-- **Secrets.** `.env` files are ignored by git. Only the `.env.example` files are committed.
+- **Secrets.** `.env` and `.env.prod` files are ignored by git. Only the `.env.example` files are committed. A malformed `REDIS_URL` stops the API with a message that never repeats the password.
 - **Dependencies.** `npm audit` runs in CI on every push, and the production dependencies have 0 known vulnerabilities.
 - **Code checks.** ESLint with typescript-eslint (`no-explicit-any` as an error), react-hooks and jsx-a11y runs in CI with zero warnings allowed.
 
@@ -744,7 +893,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 | Icons and buttons | Decorative icons are `aria-hidden`, and icon-only controls such as Close and the share steppers carry an `aria-label` |
 | Lint | `eslint-plugin-jsx-a11y` recommended rules run on the whole client in CI |
 
-**axe-core result:** 0 violations in 20 audits with axe-core 4.14.1 (WCAG 2.0, 2.1 and 2.2 A and AA rules plus best practices): home, new trip, join, the six trip screens and the open expense sheet, each at desktop (1440 x 900) and phone (390 x 844) sizes, on a production build.
+**axe-core result:** 0 violations in 20 audits with axe-core 4.14.1 (WCAG 2.0, 2.1 and 2.2 A and AA rules plus best practices): home, new trip, join, the six trip screens and the open expense sheet, each at desktop (1440 x 900) and phone (390 x 844) sizes, on a production build. The account screens were audited the same way with 0 violations: sign up, sign in on a phone and with a signed out notice, forgot password on a phone, the invite search results, the profile, the delete trip sheet and the home page with the demo.
 
 ## Testing
 
@@ -752,21 +901,26 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 npm test
 ```
 
-There are 182 tests (shared 39, backend 36, client 107), run by Vitest across the three packages:
+There are 394 tests (shared 53, backend 97, client 244), run by Vitest across the three packages:
 
 | Suite | Covers |
 | --- | --- |
 | `shared/test/engine.test.ts` | A worked sample trip checked against a hand calculation, weighted and exact splits, rejoining, money parsing, trip days across time zones, Held-Karp, place grouping, schemas, including friendly messages for missing fields and the version required on member edits |
 | `shared/test/edge-cases.test.ts` | Late joiners, early leavers, forced in, partial splits, uneven amounts, debt cycles, concurrent stop inserts, bookings before and after the trip, exact settlement beating greedy, the greedy fallback |
 | `shared/test/demo.test.ts` | The demo trip's dates, charges, a plan of at most three payments, and an itinerary with no warnings |
+| `shared/test/account.test.ts` | Username, email and password rules, the sign up and sign in schemas, the 90 day retention date, and the prefix tree: prefix search order, removal and suggestions |
 | `backend/test/api.test.ts` | The HTTP API end to end with Supertest against in-memory PGlite: auth, trips, joining and claiming, permissions, stale edits, idempotent retries, delete and undo, people leaving and rejoining, the route, closing, the report and demo cleanup |
 | `backend/test/api.test.ts`: *including someone outside their dates* | Only an admin can include someone anyway (`403` for a member), a member can still edit an expense that keeps an admin's choice, and a member cannot add someone anyway on edit |
 | `backend/test/api.test.ts`: member versions | Member edits require a version, a stale member edit gets `409 CONFLICT` and the first change is kept, and every write to a person bumps the version |
 | `backend/test/api.test.ts`: compression | A large snapshot is gzip compressed when the client accepts it |
-| `backend/test/realtime.test.ts` | Sockets without a valid token are refused, and changes and presence reach everyone watching a trip |
-| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client and its error handling, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, and small helpers |
+| `backend/test/realtime.test.ts` | Sockets without a valid token or with an expired one are refused, changes and presence reach everyone watching a trip, a sign in elsewhere signs the first device out, and a person hears when someone adds them to a trip |
+| `backend/test/auth.test.ts` | Sign up with an email code, the live username check, password and email code sign in, Google sign in, linking and sign up, password reset, refresh rotation and reuse, the client header on refresh, one device per account, and moving guest trips into a new account |
+| `backend/test/social.test.ts` | User search by username and email, adding an account to a trip, email invites, trip history, deleting and hiding settled trips, and the 90 day cleanup |
+| `backend/test/infra.test.ts` | Telling token kinds apart, password hashing, cookie parsing, the memory store with expiry and pub/sub, the Google token verifier and the email templates |
+| `backend/test/config.test.ts` | A malformed `REDIS_URL` is refused with a clear message that never repeats the password, and Postgres SSL settings |
+| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client, its auth calls, token refresh and retry, the auth store across tabs, the sign up and sign in drafts, safe redirects after sign in, the socket client, the invite search rules, trip history copy, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, and small helpers |
 
-The backend tests start a real server with `PGLITE_DIR` unset and an in-memory database, so they need no setup and never touch a real database. The client tests run in Node with no browser. `npm run typecheck` checks all three packages.
+The backend tests start a real server with an in-memory database, an in-memory store and a mailer that keeps messages in memory, so they need no setup, never touch a real database and never send email. The client tests run in Node with no browser. `npm run typecheck` checks all three packages.
 
 ### Coverage
 
@@ -778,9 +932,9 @@ Coverage is measured by Vitest with the V8 provider in each package. For the cli
 
 | Package | Statements | Branches | Functions | Lines |
 | --- | --- | --- | --- | --- |
-| `shared` (the money and route engine) | 90.4% | 84.0% | 85.7% | 90.4% |
-| `backend` | 93.2% | 81.8% | 86.2% | 93.2% |
-| `client/src/lib` | 86.9% | 100% | 98.8% | 86.9% |
+| `shared` (the money and route engine, account rules and the prefix tree) | 91.4% | 86.0% | 88.1% | 91.4% |
+| `backend` | 92.0% | 81.7% | 88.7% | 92.0% |
+| `client/src/lib` | 89.2% | 98.7% | 95.6% | 89.2% |
 
 ### Continuous integration
 
@@ -804,7 +958,7 @@ npm install
 npm run dev
 ```
 
-The API starts on http://localhost:4000 and the app on http://localhost:3000. With no `DATABASE_URL`, the API uses an embedded PGlite database stored in `backend/.data/pglite`, so no database setup is needed.
+The API starts on http://localhost:4000 and the app on http://localhost:3000. With no `DATABASE_URL`, the API uses an embedded PGlite database stored in `backend/.data/pglite`, so no database setup is needed. With no `REDIS_URL` it keeps sessions and codes in memory, and with no `SMTP_HOST` it prints each email, including the 6 digit code, in the API terminal instead of sending it.
 
 | Command | What it does |
 | --- | --- |
@@ -820,7 +974,14 @@ The API starts on http://localhost:4000 and the app on http://localhost:3000. Wi
 
 ## Environment variables
 
-Copy `backend/.env.example` to `backend/.env` and `client/.env.example` to `client/.env.local` to override defaults. The API reads `backend/.env` when started from the `backend` folder, and variables already set in the environment win.
+Each package keeps two files next to its committed `.env.example`, and both are ignored by git:
+
+| File | Used for |
+| --- | --- |
+| `backend/.env`, `client/.env` | Local development. The API reads `backend/.env` when started from the `backend` folder, and Next.js reads `client/.env` |
+| `backend/.env.prod`, `client/.env.prod` | The production settings, kept in one place to paste into Render and Vercel. Neither app loads these files itself |
+
+Start by copying `.env.example` to `.env` in each package. Variables already set in the environment win over the file.
 
 | Variable | Where | Default | Notes |
 | --- | --- | --- | --- |
@@ -828,11 +989,20 @@ Copy `backend/.env.example` to `backend/.env` and `client/.env.example` to `clie
 | `PGLITE_DIR` | backend | `.data/pglite` | Use `memory` for a throwaway database |
 | `JWT_SECRET` | backend | dev secret | Required in production, at least 32 characters |
 | `CORS_ORIGINS` | backend | any origin | Comma separated list, for example the Vercel URL |
-| `PORT` | backend | `4000` | |
-| `NODE_ENV` | backend | empty | `production` enforces a real `JWT_SECRET` |
+| `PORT` | backend | `4000` | Render sets its own |
+| `NODE_ENV` | backend | empty | `production` enforces a real `JWT_SECRET` and Secure cookies |
 | `DEMO_TTL_HOURS` | backend | `48` | Idle demo trips are deleted after this |
 | `RATE_LIMIT` | backend | on | Set to `off` to disable |
+| `REDIS_URL` | backend | empty | `redis://default:password@host:port`, or `rediss://` for TLS. Empty uses an in-memory store, which only suits one instance |
+| `APP_URL` | backend | `http://localhost:3000` | The app's address, used for links in emails |
+| `GOOGLE_CLIENT_ID` | backend | empty | The OAuth web client ID. Empty turns Google sign in off |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | backend | empty, `587`, `false` | SMTP server for codes and invites. Empty prints emails in development and turns email off in production |
+| `MAIL_FROM` | backend | `TripSplit <no-reply@tripsplit.local>` | The sender shown on emails |
+| `COOKIE_SAMESITE` | backend | `lax` locally, `none` in production | Use `lax` when the app and the API share a site, such as `tripsplit.ms-sat.live` and `www.tripsplit-api.ms-sat.live` |
+| `COOKIE_DOMAIN` | backend | empty | Leave empty so the refresh cookie belongs to the API host only |
 | `NEXT_PUBLIC_API_URL` | client | `http://localhost:4000` | Public URL of the API, read at build time |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | client | empty | The same OAuth client ID as the API. Empty hides the Google button |
+| `NEXT_PUBLIC_GTM_ID` | client | `GTM-5VZJQS6H` | Google Tag Manager container, loaded only in production builds |
 
 Migrations run automatically when the API starts.
 
@@ -840,25 +1010,36 @@ Migrations run automatically when the API starts.
 
 ```mermaid
 flowchart LR
-  U[Browser] --> V[Vercel: Next.js client]
+  U[Browser] -- app --> V[Vercel: Next.js client]
   U -- API and WebSocket --> R[Render: Express API]
+  U -- sign in popup --> G[Google Identity Services]
   R --> N[(Neon: Postgres)]
+  R --> K[(Redis Cloud)]
+  R --> M[Brevo SMTP]
 ```
 
 **Database.** Create a free Postgres database on Neon and copy its direct connection string.
 
-**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build command (`npm ci --include=dev && npm run build -w backend`), the start command, the health check at `/api/health`, Node 22 and a generated `JWT_SECRET`. Fill in `DATABASE_URL` with the Neon string and `CORS_ORIGINS` with the app URL once it exists. The build needs `--include=dev` because `NODE_ENV=production` would otherwise skip esbuild.
+**Redis.** Create a free database on Redis Cloud, in AWS `us-east-1` to sit close to the API, and build `REDIS_URL` from its public endpoint: `redis://default:<password>@<host>:<port>`.
 
-**App on Vercel.** Import the repository as a single project, set the root directory to `client`, keep the Next.js preset, and set `NEXT_PUBLIC_API_URL` to the Render URL. Vercel installs the npm workspaces from the repository root.
+**Email.** Create an SMTP key on Brevo (or any SMTP provider) and verify the sender address. Render's free plan blocks outgoing mail on ports 25, 465 and 587, so use port `2525` with `SMTP_SECURE=false`.
 
-Then add the Vercel URL to `CORS_ORIGINS` on Render and redeploy the API.
+**Google sign in.** In Google Cloud, create an OAuth client of type Web application. Add `https://tripsplit.ms-sat.live`, `http://localhost:3000` and `http://localhost` as Authorized JavaScript origins. No redirect URI is needed, because the button uses a popup. The client ID goes in both `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
+
+**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build command (`npm ci --include=dev && npm run build -w backend`), the start command, the health check at `/api/health`, Node 22 and a generated `JWT_SECRET`, and lists every other variable to fill in. Paste the contents of `backend/.env.prod` into the service's environment, but keep the `JWT_SECRET` that Render generated, since changing it signs everyone out. The build needs `--include=dev` because `NODE_ENV=production` would otherwise skip esbuild.
+
+**API domain.** Add `www.tripsplit-api.ms-sat.live` as a custom domain on the Render service, with a CNAME record to the service's `onrender.com` host. With the app and the API on the same site, set `COOKIE_SAMESITE=lax`, so the refresh cookie is a first-party cookie and works in Safari, which blocks third-party cookies.
+
+**App on Vercel.** Import the repository as a single project, set the root directory to `client` and keep the Next.js preset. Paste the contents of `client/.env.prod` into the project's environment variables. Vercel installs the npm workspaces from the repository root. `NEXT_PUBLIC_` values are read at build time, so redeploy after changing them.
+
+Then make sure `CORS_ORIGINS` on Render is the Vercel app's address and redeploy the API. Migrations run when the API starts.
 
 ## Project structure
 
 ```
 shared/
-  src/            money, split, eligibility, expense, ledger, settle, dsu, route, report, time, schemas, types, realtime, demo
-  test/           engine, edge cases and demo tests
+  src/            money, split, eligibility, expense, ledger, settle, dsu, route, report, time, schemas, types, realtime, demo, account, trie
+  test/           engine, edge cases, demo and account tests
 backend/
   src/
     index.ts      entry point and graceful shutdown
@@ -868,26 +1049,30 @@ backend/
     config.ts     environment parsing
     routes/       URL to controller mapping
     controllers/  request handling
-    services/     business rules
-    core/         auth, errors, error handler, validation
+    services/     business rules, accounts, sessions, email codes, people search, retention
+    core/         tokens, passwords, refresh cookie, auth, errors, error handler, validation
+    infra/        key value store (Redis or memory), mailer and email templates, Google verifier
     db/           schema, client, migrator
     mappers/      rows to DTOs
     realtime/     Socket.io hub and presence
     utils/        join codes, activity phrases
   drizzle/        SQL migrations
-  test/           API and realtime tests
+  test/           API, realtime, auth, social, infrastructure and config tests
   build.mjs       esbuild bundle
 client/
   src/
-    app/          pages: home, new trip, join, and the trip screens
+    app/          pages: home, sign up, sign in, forgot password, profile, new trip, join, and the trip screens
     components/
       ui/         design system: Button, Sheet, Field, Avatar, Chip, Pill, layout, feedback, toasts
-      home/       home page sections and the demo starter
+      auth/       sign up and sign in views, live username field, Google button, account socket
+      profile/    account card, profile form, trip history and the delete sheet
+      home/       home page sections, the account menu and the demo starter
       route/      route planner: timeline, stop cards, travel mode picker, optimise banner, pure route maths
       trip/       trip shell (sidebar, phone header, tab bar, realtime hook), sheets and charts
         expense/  expense sheet parts: draft, validation, payload, participation, pickers, split editor
         stop/     stop sheet parts: draft, stay duration, day and time fields, place suggestions
-    lib/          API client, session store, queries, realtime client, places, helpers
+        invite/   people search, results, email invites, share link
+    lib/          API client, auth store, session and demo store, queries, realtime client, search rules, analytics, places, helpers
   test/           unit tests for the lib folder
 docs/             user guide in Markdown and PDF, with screenshots
 .github/workflows/  CI: lint, format, type check, tests with coverage, build and audit
@@ -897,10 +1082,13 @@ render.yaml       Render Blueprint for the API
 
 ## Design decisions and limits
 
-- **Guest sessions instead of accounts.** Joining a trip should take seconds, so a name is enough. The trade off is that a session lives in one browser. Someone on a new device can join again and an admin can move their expenses.
+- **Accounts with usernames.** Accounts let friends add each other by name and keep every trip on any device. Joining still takes under a minute, Google sign in takes one tap, and the demo needs no account at all. Trips from the earlier guest sessions move into an account on sign up.
+- **One device at a time.** A new sign in ends the older session at once. This keeps a shared or lost phone from staying signed in, at the cost of not being signed in on a phone and a laptop together.
+- **Access tokens in memory, refresh tokens in a cookie.** Script on the page can never read the long-lived token, and a stolen access token stops working within 15 minutes or at the next sign in.
+- **A prefix tree for usernames.** Checking a name or listing names by prefix costs time in proportion to the name's length, with no database query while someone types.
 - **Whole snapshots instead of patches.** One response shape for every change keeps the client free of merge logic. Trips are small and responses are gzip compressed, so the payload stays small (the demo trip: 16,387 bytes as JSON, 3,609 bytes gzipped (78% smaller)).
 - **Events as signals, not data.** Socket events only trigger a refetch, so authorisation lives in the HTTP layer and a lost event cannot corrupt state.
 - **One engine in two places.** The server is the source of truth. The browser runs the same code only for previews and replay, so the two cannot drift apart.
 - **PGlite for development.** No database to install for local work or tests, and the same SQL and migrations as production Postgres.
-- **Single API instance.** Presence and socket rooms are kept in memory. Running several API instances would need the Socket.io Redis adapter.
+- **Single API instance.** Presence and socket rooms are kept in memory. Sessions, email codes, the username index and the cleanup lock already go through Redis, but running several API instances would also need the Socket.io Redis adapter so events reach sockets on every instance.
 - **Place search is offline.** The built-in list covers popular Indian destinations. Other places can be typed freely but have no coordinates, so their legs show no distance.

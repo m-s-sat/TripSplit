@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { MEMBER_COLORS, type ActivityType, type AddMemberInput, type Role, type UpdateMemberInput } from '@tripsplit/shared';
-import { BadRequestError, ConflictError, ForbiddenError } from '../core/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors';
 import type { Db } from '../db/client';
-import { memberPeriods, members, type MemberRow, type TripRow } from '../db/schema';
+import { isUniqueViolation } from '../db/errors';
+import { memberPeriods, members, users, type MemberRow, type TripRow } from '../db/schema';
 import { dayPhrase, leavingPhrase } from '../utils/phrases';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
-import type { TripChange } from './types';
+import type { AccountNotice, TripChange } from './types';
 
 const STALE_MEMBER = 'Someone else edited this person just now. We loaded their version.';
 
@@ -19,6 +20,16 @@ export interface NewMember {
   activeUntil?: string | null;
   color?: string;
   joinedAt?: Date;
+}
+
+export interface AccountMemberInput {
+  userId: string;
+  activeFrom: string;
+}
+
+export interface AccountMemberOutcome {
+  change: TripChange;
+  notice: AccountNotice;
 }
 
 export class MemberService {
@@ -76,6 +87,43 @@ export class MemberService {
       );
     });
     return { tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED' };
+  }
+
+  async addAccount(tripId: string, userId: string, input: AccountMemberInput): Promise<AccountMemberOutcome> {
+    const { trip, member: actor } = await this.access.editableMembership(tripId, userId);
+    const [target] = await this.db.select().from(users).where(eq(users.id, input.userId));
+    if (!target || target.isDemo || target.username === null) throw new NotFoundError('That account does not exist');
+    const handle = `@${target.username}`;
+    const alreadyThere = new ConflictError(`${handle} is already on this trip`);
+    const [existing] = await this.db
+      .select()
+      .from(members)
+      .where(and(eq(members.tripId, trip.id), eq(members.userId, target.id)));
+    if (existing && existing.hiddenAt === null) throw alreadyThere;
+
+    try {
+      await this.db.transaction(async (tx) => {
+        if (existing) {
+          await tx
+            .update(members)
+            .set({ hiddenAt: null, version: sql`${members.version} + 1` })
+            .where(eq(members.id, existing.id));
+        } else {
+          await this.insert(trip, { userId: target.id, displayName: target.name, role: 'MEMBER', activeFrom: input.activeFrom }, tx);
+        }
+        const message = existing
+          ? `${actor.displayName} added ${handle} back to the trip`
+          : `${actor.displayName} added ${handle} from ${dayPhrase(input.activeFrom, trip)}`;
+        await this.activity.log({ tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED', message }, tx);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw alreadyThere;
+      throw error;
+    }
+    return {
+      change: { tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED' },
+      notice: { userId: target.id, event: { tripId: trip.id, tripName: trip.name, change: 'ADDED', byName: actor.displayName } },
+    };
   }
 
   async update(tripId: string, memberId: string, userId: string, input: UpdateMemberInput): Promise<TripChange> {

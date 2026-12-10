@@ -1,24 +1,29 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { io, type Socket } from 'socket.io-client';
 import type {
+  AccountTripEvent,
   ClientToServerEvents,
   PresenceEvent,
   ServerToClientEvents,
+  SessionDto,
+  SessionRevokedEvent,
   TripChangedEvent,
   TripSnapshot,
   WatchAck,
 } from '@tripsplit/shared';
 import { AppServer } from '../src/server';
-import { at, client, config, guest, tripInput } from './helpers';
+import { account, at, client, config, dayStart, testInfrastructure, tripInput, type AccountContext, type TestClock } from './helpers';
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 let server: AppServer;
 let url: string;
+let ctx: AccountContext;
+let clock: TestClock;
 const sockets: ClientSocket[] = [];
 
 function connect(token: string): Promise<ClientSocket> {
-  const socket: ClientSocket = io(url, { auth: { token }, transports: ['websocket'], forceNew: true });
+  const socket: ClientSocket = io(url, { auth: { token }, transports: ['websocket'], forceNew: true, reconnection: false });
   sockets.push(socket);
   return new Promise((resolve, reject) => {
     socket.once('connect', () => resolve(socket));
@@ -39,8 +44,11 @@ function nextPresence(socket: ClientSocket): Promise<PresenceEvent> {
 }
 
 beforeAll(async () => {
-  server = await AppServer.start({ ...config, port: 0 });
+  const parts = testInfrastructure();
+  clock = parts.clock;
+  server = await AppServer.start({ ...config, port: 0 }, { infra: parts.infra });
   url = `http://localhost:${server.port}`;
+  ctx = { app: server.app, mailer: parts.mailer };
 });
 
 afterAll(async () => {
@@ -50,13 +58,13 @@ afterAll(async () => {
 
 describe('realtime', () => {
   it('rejects sockets without a valid token', async () => {
-    await expect(connect('bad-token')).rejects.toThrow();
+    await expect(connect('bad-token')).rejects.toThrow('unauthorized');
   });
 
   it('pushes changes and presence to everyone watching the trip', async () => {
-    const aman = await guest(server.app, 'Aman');
-    const riya = await guest(server.app, 'Riya');
-    const outsider = await guest(server.app, 'Outsider');
+    const aman = await account(ctx, 'Aman');
+    const riya = await account(ctx, 'Riya');
+    const outsider = await account(ctx, 'Outsider');
     const created = await client(server.app, aman.token).post('/api/trips', tripInput());
     const trip: TripSnapshot = created.body;
     await client(server.app, riya.token).post(`/api/join/${trip.trip.joinCode}`, { activeFrom: trip.members[0].periods[0].activeFrom });
@@ -89,5 +97,51 @@ describe('realtime', () => {
     const left = nextPresence(amanSocket);
     riyaSocket.disconnect();
     expect((await left).memberIds).toEqual([trip.me.memberId]);
+  });
+
+  it('signs the first device out when the account signs in somewhere else', async () => {
+    const neha = await account(ctx, 'Neha');
+    const first = await connect(neha.token);
+    const revoked = new Promise<SessionRevokedEvent>((resolve) => first.once('session:revoked', resolve));
+    const dropped = new Promise<string>((resolve) => first.once('disconnect', resolve));
+
+    const login = await client(server.app).post('/api/auth/login', { identifier: neha.username, password: neha.password });
+    expect(login.status).toBe(200);
+    const session: SessionDto = login.body;
+
+    expect((await revoked).reason).toBe('SIGNED_IN_ELSEWHERE');
+    expect(await dropped).toBe('io server disconnect');
+    expect(first.connected).toBe(false);
+
+    const second = await connect(session.accessToken);
+    expect(second.connected).toBe(true);
+    await expect(connect(neha.token)).rejects.toThrow('session_revoked');
+  });
+
+  it('refuses an expired access token at the handshake', async () => {
+    const dev = await account(ctx, 'Dev');
+    clock.advance(16 * 60_000);
+    await expect(connect(dev.token)).rejects.toThrow('token_expired');
+  });
+
+  it('tells a person when someone adds them to a trip', async () => {
+    const aman = await account(ctx, 'Aman');
+    const karan = await account(ctx, 'Karan');
+    const created = await client(server.app, aman.token).post('/api/trips', tripInput('Spiti Loop'));
+    const trip: TripSnapshot = created.body;
+    const karanSocket = await connect(karan.token);
+    const notice = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+
+    const added = await client(server.app, aman.token).post(`/api/trips/${trip.trip.id}/members/account`, {
+      userId: karan.userId,
+      activeFrom: dayStart(1),
+    });
+    expect(added.status).toBe(201);
+    expect(await notice).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'ADDED', byName: 'Aman' });
+    expect(await watch(karanSocket, trip.trip.id)).toEqual({ ok: true });
+
+    const removed = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+    expect((await client(server.app, aman.token).delete(`/api/trips/${trip.trip.id}`)).status).toBe(200);
+    expect(await removed).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'DELETED', byName: 'Aman' });
   });
 });

@@ -37,7 +37,7 @@ export function FormPage({
             ))}
           </ul>
         </div>
-        <p className="relative text-[13px] text-white/60">Free for every group. No sign up, just a name.</p>
+        <p className="relative text-[13px] text-white/60">Free for every group. One account keeps all your trips together.</p>
       </aside>
       <Main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-16 sm:max-w-xl lg:px-10 lg:pt-8">
         <PageHeader title={title} />

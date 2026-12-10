@@ -11,10 +11,11 @@ import { TextField } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
 import { Avatar, Card, Pill, SectionTitle, TwoColumn } from '@/components/ui/bits';
 import { errorMessage } from '@/lib/api';
+import { authStore } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { issuesToFields } from '@/lib/forms';
 import { queryKeys } from '@/lib/queries';
-import { api, sessionStore, useSession } from '@/lib/session';
+import { api, useSession } from '@/lib/session';
 import { hasLeft, isActiveAt, periodLabel } from '@/lib/trip';
 
 export default function PeoplePage() {
@@ -131,14 +132,14 @@ export default function PeoplePage() {
 }
 
 function UpiCard() {
-  const { session } = useSession();
+  const { viewer } = useSession();
   const client = useQueryClient();
   const toast = useToast();
-  const [value, setValue] = useState(session?.user.upiId ?? '');
+  const [value, setValue] = useState(viewer?.upiId ?? '');
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
 
-  if (!session) return null;
+  if (!viewer) return null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -151,7 +152,7 @@ function UpiCard() {
     setSaving(true);
     try {
       const user = await api.updateMe({ upiId: parsed.data.upiId ?? '' });
-      sessionStore.updateUser(user);
+      authStore.updateUser(user);
       await client.invalidateQueries({ queryKey: queryKeys.allTrips });
       toast.show(user.upiId ? 'UPI ID saved. Friends can now pay you in one tap.' : 'UPI ID removed');
     } catch (err) {
@@ -182,7 +183,7 @@ function UpiCard() {
           spellCheck={false}
           error={error}
         />
-        <Button type="submit" variant="secondary" loading={saving} disabled={value.trim() === (session.user.upiId ?? '')}>
+        <Button type="submit" variant="secondary" loading={saving} disabled={value.trim() === (viewer.upiId ?? '')}>
           Save UPI ID
         </Button>
       </form>

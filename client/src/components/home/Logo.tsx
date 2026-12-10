@@ -6,7 +6,7 @@ export function Logo() {
       <span className="flex size-9 items-center justify-center rounded-xl bg-brand text-white shadow-[var(--shadow-float)]">
         <Route className="size-5" aria-hidden />
       </span>
-      <span className="text-lg font-extrabold tracking-tight">TripSplit</span>
+      <span className="text-lg font-extrabold tracking-tight max-[359px]:sr-only">TripSplit</span>
     </span>
   );
 }

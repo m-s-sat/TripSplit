@@ -6,7 +6,7 @@ import { Check, ChevronDown, Shield } from 'lucide-react';
 import { Sheet } from '@/components/ui/Sheet';
 import { Avatar, Pill } from '@/components/ui/bits';
 import { useToast } from '@/components/ui/Toast';
-import { sessionStore, type DemoState } from '@/lib/session';
+import { demoStore, type DemoState } from '@/lib/session';
 import { useTripView } from './TripContext';
 
 export function PersonaSwitcher({ demo }: { demo: DemoState }) {
@@ -19,7 +19,7 @@ export function PersonaSwitcher({ demo }: { demo: DemoState }) {
   const pick = (memberId: string, name: string) => {
     setOpen(false);
     if (memberId === demo.activeMemberId) return;
-    sessionStore.switchPersona(memberId);
+    demoStore.switchPersona(memberId);
     void client.invalidateQueries();
     toast.info(`You are now viewing as ${name}`);
   };

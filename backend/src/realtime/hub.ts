@@ -1,50 +1,77 @@
 import type { Server as HttpServer } from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { Server, type Socket } from 'socket.io';
-import type { ClientToServerEvents, ServerToClientEvents, TripChangedEvent } from '@tripsplit/shared';
-import type { TokenService } from '../core/auth';
+import type {
+  AccountTripEvent,
+  ClientToServerEvents,
+  ServerToClientEvents,
+  SessionRevokeReason,
+  TripChangedEvent,
+} from '@tripsplit/shared';
 import type { Db } from '../db/client';
 import { members } from '../db/schema';
+import type { AccessGate, AuthFailure } from '../services/access-gate';
+import type { SessionRevoker } from '../services/session.service';
 import type { TripChange } from '../services/types';
 
 interface SocketData {
   userId: string;
+  version: number | null;
   watching: Map<string, string>;
 }
 
 type TripServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 type TripSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
+const HANDSHAKE_ERRORS: Record<AuthFailure, string> = {
+  TOKEN_EXPIRED: 'token_expired',
+  SESSION_REVOKED: 'session_revoked',
+  UNAUTHORIZED: 'unauthorized',
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export class RealtimeHub {
+export class RealtimeHub implements SessionRevoker {
   private io: TripServer | null = null;
   private readonly presence = new Map<string, Map<string, number>>();
 
   constructor(
     private readonly db: Db,
-    private readonly tokens: TokenService,
+    private readonly gate: AccessGate,
   ) {}
 
   static room(tripId: string): string {
     return `trip:${tripId}`;
   }
 
+  static userRoom(userId: string): string {
+    return `user:${userId}`;
+  }
+
   attach(httpServer: HttpServer, corsOrigins: string[] | null): TripServer {
     const io: TripServer = new Server(httpServer, { cors: { origin: corsOrigins ?? true }, serveClient: false });
     io.use((socket, next) => {
       const auth: unknown = socket.handshake.auth;
-      const token = isRecord(auth) && typeof auth.token === 'string' ? auth.token : null;
-      const userId = token ? this.tokens.verify(token) : null;
-      if (!userId) {
-        next(new Error('unauthorized'));
+      const token = isRecord(auth) && typeof auth.token === 'string' && auth.token.length > 0 ? auth.token : null;
+      if (!token) {
+        next(new Error(HANDSHAKE_ERRORS.UNAUTHORIZED));
         return;
       }
-      socket.data.userId = userId;
-      socket.data.watching = new Map();
-      next();
+      this.gate.check(token).then(
+        (result) => {
+          if (!result.ok) {
+            next(new Error(HANDSHAKE_ERRORS[result.error]));
+            return;
+          }
+          socket.data.userId = result.userId;
+          socket.data.version = result.version;
+          socket.data.watching = new Map();
+          next();
+        },
+        () => next(new Error(HANDSHAKE_ERRORS.UNAUTHORIZED)),
+      );
     });
     io.on('connection', (socket) => this.onConnection(socket));
     this.io = io;
@@ -61,6 +88,22 @@ export class RealtimeHub {
     this.io?.to(RealtimeHub.room(change.tripId)).emit('trip:changed', event);
   }
 
+  notifyUser(userId: string, event: AccountTripEvent): void {
+    this.io?.to(RealtimeHub.userRoom(userId)).emit('account:trip', event);
+  }
+
+  async revokeUser(userId: string, keepVersion: number | null, reason: SessionRevokeReason): Promise<void> {
+    const io = this.io;
+    if (!io) return;
+    const sockets = await io.in(RealtimeHub.userRoom(userId)).fetchSockets();
+    const at = new Date().toISOString();
+    for (const socket of sockets) {
+      if (keepVersion !== null && socket.data.version === keepVersion) continue;
+      socket.emit('session:revoked', { reason, at });
+      socket.disconnect(true);
+    }
+  }
+
   onlineMembers(tripId: string): string[] {
     return [...(this.presence.get(tripId)?.keys() ?? [])];
   }
@@ -72,6 +115,8 @@ export class RealtimeHub {
   }
 
   private onConnection(socket: TripSocket): void {
+    void socket.join(RealtimeHub.userRoom(socket.data.userId));
+
     socket.on('trip:watch', async (tripId, ack) => {
       const reply = typeof ack === 'function' ? ack : () => undefined;
       if (typeof tripId !== 'string' || tripId.length === 0 || tripId.length > 64) {

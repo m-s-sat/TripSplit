@@ -1,40 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, errorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
-
-interface Call {
-  url: string;
-  init: RequestInit;
-}
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-function stubFetch(respond: () => Response | Promise<Response>): Call[] {
-  const calls: Call[] = [];
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    calls.push({ url, init });
-    return respond();
-  });
-  return calls;
-}
-
-function headersOf(call: Call): Record<string, string> {
-  const headers = call.init.headers;
-  if (!headers || headers instanceof Headers || Array.isArray(headers)) throw new Error('expected plain headers');
-  return headers;
-}
-
-async function rejection(promise: Promise<unknown>): Promise<ApiError> {
-  try {
-    await promise;
-  } catch (error) {
-    if (error instanceof ApiError) return error;
-    throw error;
-  }
-  throw new Error('expected the request to fail');
-}
+import { headersOf, jsonResponse, rejection, stubFetch } from './http';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,14 +41,23 @@ describe('errorMessage', () => {
 
 describe('ApiClient', () => {
   it('sends JSON bodies with the bearer token', async () => {
-    const calls = stubFetch(() => jsonResponse(201, { token: 't', user: { id: 'u1', name: 'Riya', upiId: null } }));
+    const calls = stubFetch(() => jsonResponse(201, { trip: { id: 't1' } }));
     const client = new ApiClient(() => 'secret-token');
-    const auth = await client.guest('Riya');
-    expect(auth.user.name).toBe('Riya');
+    const input = {
+      name: 'Goa',
+      originLabel: 'Mumbai',
+      destinationLabel: 'Goa',
+      startDate: '2026-12-12',
+      endDate: '2026-12-17',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    };
+    await client.createTrip(input);
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe(`${API_URL}/api/auth/guest`);
+    expect(calls[0].url).toBe(`${API_URL}/api/trips`);
     expect(calls[0].init.method).toBe('POST');
-    expect(calls[0].init.body).toBe(JSON.stringify({ name: 'Riya' }));
+    expect(calls[0].init.body).toBe(JSON.stringify(input));
+    expect(calls[0].init.credentials).toBeUndefined();
     expect(headersOf(calls[0])).toEqual({
       Accept: 'application/json',
       Authorization: 'Bearer secret-token',
@@ -141,6 +117,15 @@ describe('ApiClient', () => {
     };
     const table: Array<[() => Promise<unknown>, string, unknown]> = [
       [() => client.me(), 'GET /api/me', undefined],
+      [() => client.updateMe({ name: 'Riya' }), 'PATCH /api/me', { name: 'Riya' }],
+      [() => client.tripHistory(), 'GET /api/me/trips', undefined],
+      [
+        () => client.addAccountMember('t1', { userId: 'u2', activeFrom: '2026-12-13T00:00:00.000Z' }),
+        'POST /api/trips/t1/members/account',
+        { userId: 'u2', activeFrom: '2026-12-13T00:00:00.000Z' },
+      ],
+      [() => client.inviteByEmail('t1', 'neha@example.com'), 'POST /api/trips/t1/invites/email', { email: 'neha@example.com' }],
+      [() => client.deleteTrip('t1'), 'DELETE /api/trips/t1', undefined],
       [() => client.createTrip({ ...tripInput, currency: 'INR' }), 'POST /api/trips', { ...tripInput, currency: 'INR' }],
       [() => client.trip('t1'), 'GET /api/trips/t1', undefined],
       [() => client.updateTrip('t1', { ...tripInput, version: 3 }), 'PATCH /api/trips/t1', { ...tripInput, version: 3 }],

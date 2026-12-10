@@ -1,8 +1,8 @@
 import { Card } from '@/components/ui/bits';
 
 const STEPS = [
-  'Start a trip and add the stops on your route.',
-  'Share the invite code. Friends can join from any day.',
+  'Create a free account and start a trip with the stops on your route.',
+  'Invite friends by username, email or code. They can join from any day.',
   'Log expenses as you go. Balances update live.',
   'Settle in the fewest payments, with one tap UPI.',
 ];

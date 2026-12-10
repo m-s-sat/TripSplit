@@ -5,6 +5,7 @@ import {
   sortStops,
   tripWindow,
   type ExpenseDto,
+  type Ledger,
   type ReportExpense,
   type ReportInput,
   type TripReport,
@@ -44,6 +45,11 @@ export interface TripData {
   expenses: ExpenseRow[];
   participants: ParticipantRow[];
   transfers: TransferRow[];
+}
+
+export interface TripBalances {
+  data: TripData;
+  ledger: Ledger;
 }
 
 export class SnapshotService {
@@ -178,9 +184,12 @@ export class SnapshotService {
     return buildReport(this.reportInput(await this.load(tripId)));
   }
 
-  async summary(tripId: string, memberId: string): Promise<TripSummaryDto> {
+  async balances(tripId: string): Promise<TripBalances> {
     const data = await this.load(tripId);
-    const ledger = computeLedger(this.reportInput(data));
+    return { data, ledger: computeLedger(this.reportInput(data)) };
+  }
+
+  summaryOf({ data, ledger }: TripBalances, memberId: string): TripSummaryDto {
     return {
       id: data.trip.id,
       name: data.trip.name,
@@ -195,5 +204,9 @@ export class SnapshotService {
       myNet: ledger.members[memberId]?.net ?? 0,
       isDemo: data.trip.isDemo,
     };
+  }
+
+  async summary(tripId: string, memberId: string): Promise<TripSummaryDto> {
+    return this.summaryOf(await this.balances(tripId), memberId);
   }
 }

@@ -20,3 +20,25 @@ services:
         sync: false
       - key: DEMO_TTL_HOURS
         value: 48
+      - key: REDIS_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: COOKIE_SAMESITE
+        sync: false
+      - key: COOKIE_DOMAIN
+        sync: false

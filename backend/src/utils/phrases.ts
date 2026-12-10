@@ -16,3 +16,11 @@ export function leavingPhrase(until: Date, trip: TripDates): string {
   }
   return `on ${dayPhrase(instant, trip)}`;
 }
+
+export function tripDatesPhrase(startDate: string, endDate: string): string {
+  const startYear = startDate.slice(0, 4);
+  const endYear = endDate.slice(0, 4);
+  if (startDate === endDate) return `${formatDateShort(startDate)} ${startYear}`;
+  if (startYear === endYear) return `${formatDateShort(startDate)} to ${formatDateShort(endDate)} ${endYear}`;
+  return `${formatDateShort(startDate)} ${startYear} to ${formatDateShort(endDate)} ${endYear}`;
+}

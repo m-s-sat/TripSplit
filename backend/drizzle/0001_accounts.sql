@@ -1,0 +1,14 @@
+ALTER TABLE "members" ADD COLUMN "hidden_at" timestamp with time zone;
+ALTER TABLE "users" ADD COLUMN "username" text;
+ALTER TABLE "users" ADD COLUMN "email" text;
+ALTER TABLE "users" ADD COLUMN "password_hash" text;
+ALTER TABLE "users" ADD COLUMN "google_id" text;
+ALTER TABLE "users" ADD COLUMN "email_verified" boolean DEFAULT false NOT NULL;
+ALTER TABLE "users" ADD COLUMN "token_version" integer DEFAULT 0 NOT NULL;
+ALTER TABLE "users" ADD COLUMN "refresh_hash" text;
+ALTER TABLE "users" ADD COLUMN "refresh_prev_hash" text;
+ALTER TABLE "users" ADD COLUMN "refresh_rotated_at" timestamp with time zone;
+ALTER TABLE "users" ADD COLUMN "refresh_expires_at" timestamp with time zone;
+CREATE UNIQUE INDEX "users_username_idx" ON "users" USING btree ("username");
+CREATE UNIQUE INDEX "users_email_idx" ON "users" USING btree ("email");
+CREATE UNIQUE INDEX "users_google_id_idx" ON "users" USING btree ("google_id");

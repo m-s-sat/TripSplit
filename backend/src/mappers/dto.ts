@@ -1,4 +1,4 @@
-import type { ActivityDto, ExpenseCore, LegDto, MemberDto, StopDto, TransferDto, TripDto, UserDto } from '@tripsplit/shared';
+import type { AccountDto, ActivityDto, ExpenseCore, LegDto, MemberDto, StopDto, TransferDto, TripDto, UserDto } from '@tripsplit/shared';
 import type {
   ActivityRow,
   ExpenseRow,
@@ -19,6 +19,19 @@ export const toDateOrNull = (value: string | null | undefined): Date | null => (
 
 export function toUserDto(row: UserRow): UserDto {
   return { id: row.id, name: row.name, upiId: row.upiId };
+}
+
+export function toAccountDto(row: UserRow): AccountDto {
+  return {
+    id: row.id,
+    name: row.name,
+    upiId: row.upiId,
+    username: row.username,
+    email: row.email,
+    hasPassword: row.passwordHash !== null,
+    googleLinked: row.googleId !== null,
+    createdAt: iso(row.createdAt),
+  };
 }
 
 export function toTripDto(row: TripRow): TripDto {

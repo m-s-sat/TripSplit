@@ -16,8 +16,8 @@ export class HttpError extends Error {
 }
 
 export class BadRequestError extends HttpError {
-  constructor(message: string) {
-    super(400, 'BAD_REQUEST', message);
+  constructor(message: string, fields?: Record<string, string>) {
+    super(400, 'BAD_REQUEST', message, fields);
   }
 }
 
@@ -37,8 +37,20 @@ export class ValidationError extends HttpError {
 }
 
 export class UnauthorizedError extends HttpError {
-  constructor(message = 'Please sign in to continue') {
-    super(401, 'UNAUTHORIZED', message);
+  constructor(message = 'Please sign in to continue', fields?: Record<string, string>) {
+    super(401, 'UNAUTHORIZED', message, fields);
+  }
+}
+
+export class TokenExpiredError extends HttpError {
+  constructor() {
+    super(401, 'TOKEN_EXPIRED', 'Your session needs a refresh');
+  }
+}
+
+export class SessionRevokedError extends HttpError {
+  constructor() {
+    super(401, 'SESSION_REVOKED', 'You signed in on another device');
   }
 }
 
@@ -54,14 +66,38 @@ export class NotFoundError extends HttpError {
   }
 }
 
+export class AccountNotFoundError extends HttpError {
+  constructor() {
+    super(404, 'ACCOUNT_NOT_FOUND', 'No account found for that username or email');
+  }
+}
+
 export class ConflictError extends HttpError {
-  constructor(message: string) {
-    super(409, 'CONFLICT', message);
+  constructor(message: string, fields?: Record<string, string>) {
+    super(409, 'CONFLICT', message, fields);
   }
 }
 
 export class TripLockedError extends HttpError {
   constructor() {
     super(423, 'LOCKED', 'This trip is closed. Reopen it to make changes.');
+  }
+}
+
+export class TooManyRequestsError extends HttpError {
+  constructor(message: string) {
+    super(429, 'RATE_LIMITED', message);
+  }
+}
+
+export class EmailUnavailableError extends HttpError {
+  constructor() {
+    super(503, 'EMAIL_UNAVAILABLE', 'Email is not set up on this server yet');
+  }
+}
+
+export class ServiceUnavailableError extends HttpError {
+  constructor(message: string) {
+    super(503, 'INTERNAL', message);
   }
 }

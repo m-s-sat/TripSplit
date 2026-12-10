@@ -1,32 +1,34 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { ArrowRight, CalendarDays, Lock, SearchX, UserRoundCheck } from 'lucide-react';
+import { ArrowRight, CalendarDays, Lock, LogIn, SearchX, UserRoundCheck, UserRoundPlus } from 'lucide-react';
 import { formatDateShort } from '@tripsplit/shared';
 import { FormPage } from '@/components/FormPage';
 import { Button } from '@/components/ui/Button';
-import { TextField } from '@/components/ui/Field';
 import { Avatar, AvatarStack, Card, Chip, EmptyState, Skeleton, moveRadioFocus, rovingTabIndex } from '@/components/ui/bits';
 import { cn } from '@/lib/cn';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
+import { authHref } from '@/lib/nextPath';
 import { useJoinPreview } from '@/lib/queries';
-import { api, ensureSession, useSession } from '@/lib/session';
+import { api, demoStore, useSession } from '@/lib/session';
 import { dayStartIso, tripDays } from '@/lib/trip';
+
+const LINK_BUTTON =
+  'inline-flex h-13 w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-semibold transition active:scale-[0.98]';
 
 export default function JoinPage() {
   const params = useParams<{ code: string }>();
   const code = (params.code ?? '').toUpperCase();
+  const invitedEmail = useSearchParams().get('email');
   const router = useRouter();
   const toast = useToast();
-  const { session, ready } = useSession();
+  const { account, status, demo, ready } = useSession();
   const preview = useJoinPreview(code);
-  const [name, setName] = useState('');
   const [fromDate, setFromDate] = useState<string | null>(null);
   const [claimId, setClaimId] = useState<string | null>(null);
-  const [nameError, setNameError] = useState<string | undefined>();
   const [joining, setJoining] = useState(false);
   const joiningFromId = useId();
 
@@ -35,6 +37,8 @@ export default function JoinPage() {
   const defaultDate = useMemo(() => days.find((d) => d.isToday)?.date ?? days[0]?.date ?? null, [days]);
   const selectedDate = fromDate ?? defaultDate;
   const claimable = preview.data?.members.filter((m) => m.claimable) ?? [];
+  const joinPath = `/j/${code}`;
+  const extra = { email: invitedEmail };
 
   useEffect(() => {
     if (preview.data?.memberId) router.replace(`/t/${preview.data.trip.id}`);
@@ -42,17 +46,11 @@ export default function JoinPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!trip || !selectedDate) return;
-    if (!session && !claimId && name.trim().length === 0) {
-      setNameError('Add your name so the group knows who joined');
-      return;
-    }
+    if (!trip || !selectedDate || !account) return;
     setJoining(true);
     try {
-      const claimed = claimable.find((m) => m.id === claimId);
-      await ensureSession(claimed ? claimed.displayName : name.trim());
+      if (demo) demoStore.exit();
       const result = await api.join(code, {
-        name: claimId ? undefined : name.trim() || undefined,
         activeFrom: dayStartIso(selectedDate, trip.timezone),
         claimMemberId: claimId ?? undefined,
       });
@@ -79,8 +77,8 @@ export default function JoinPage() {
         'Settle up at the end in the fewest payments',
       ]}
     >
-      {preview.isPending || !ready ? (
-        <div className="mt-2 grid gap-3">
+      {preview.isPending || !ready || status === 'loading' ? (
+        <div className="mt-2 grid gap-3" aria-busy="true">
           <Skeleton className="h-40" />
           <Skeleton className="h-56" />
         </div>
@@ -98,7 +96,7 @@ export default function JoinPage() {
       ) : (
         <form onSubmit={submit} className="mt-2 grid gap-4" noValidate>
           <section className="rounded-[26px] bg-ink p-5 text-white shadow-[var(--shadow-card)]">
-            <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/50">You are invited to</p>
+            <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/60">You are invited to</p>
             <h2 className="mt-1 text-2xl font-extrabold tracking-tight">{trip.name}</h2>
             <p className="mt-1 flex items-center gap-1.5 text-white/75">
               {trip.originLabel}
@@ -120,6 +118,25 @@ export default function JoinPage() {
               title="This trip is closed"
               body="Ask an admin to reopen it if you still need to join."
             />
+          ) : !account ? (
+            <Card className="grid gap-3">
+              <div>
+                <h3 className="font-bold">Sign in to join {trip.name}</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Your account keeps this trip, your balance and your settle ups in one place. It only takes a minute.
+                </p>
+              </div>
+              <Link href={authHref('/signup', joinPath, extra)} className={cn(LINK_BUTTON, 'bg-brand text-white hover:bg-brand-dark')}>
+                <UserRoundPlus className="size-5" aria-hidden />
+                Sign up to join
+              </Link>
+              <Link
+                href={authHref('/login', joinPath, extra)}
+                className={cn(LINK_BUTTON, 'border border-line bg-white text-ink hover:border-ink/20 hover:bg-[#fbfaf7]')}
+              >
+                <LogIn className="size-5" aria-hidden />I have an account
+              </Link>
+            </Card>
           ) : (
             <>
               {claimable.length > 0 ? (
@@ -147,24 +164,10 @@ export default function JoinPage() {
 
               {!claimId ? (
                 <Card className="grid gap-4">
-                  {!session ? (
-                    <TextField
-                      label="Your name"
-                      value={name}
-                      onChange={(e) => {
-                        setName(e.target.value);
-                        setNameError(undefined);
-                      }}
-                      placeholder="Neha"
-                      maxLength={40}
-                      autoComplete="given-name"
-                      error={nameError}
-                    />
-                  ) : (
-                    <p className="text-sm text-muted">
-                      Joining as <span className="font-semibold text-ink">{session.user.name}</span>
-                    </p>
-                  )}
+                  <p className="text-sm text-muted">
+                    Joining as <span className="font-semibold text-ink">{account.name}</span>
+                    {account.username ? <span className="text-muted"> (@{account.username})</span> : null}
+                  </p>
                   <div>
                     <p id={joiningFromId} className="text-[13px] font-semibold text-ink-soft">
                       Joining from

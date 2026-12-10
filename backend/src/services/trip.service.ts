@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   MEMBER_COLORS,
+  formatMoney,
   keyBetween,
+  localDateOf,
+  retentionDate,
   startOfLocalDay,
   type CreateTripInput,
+  type TripDeleteResultDto,
+  type TripHistoryDto,
   type TripReport,
   type TripSnapshot,
   type TripSummaryDto,
@@ -13,12 +18,13 @@ import {
 import { ConflictError } from '../core/errors';
 import type { Db } from '../db/client';
 import { memberPeriods, members, stops, trips, type MemberRow, type StopRow, type TripRow, type UserRow } from '../db/schema';
+import { iso } from '../mappers/dto';
 import { JoinCode } from '../utils/join-code';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
 import type { MemberService } from './member.service';
-import type { SnapshotService } from './snapshot.service';
-import type { TripChange } from './types';
+import type { SnapshotService, TripBalances } from './snapshot.service';
+import type { AccountNotice, TripChange } from './types';
 
 export interface NewTrip extends CreateTripInput {
   isDemo?: boolean;
@@ -29,6 +35,25 @@ export interface CreatedTrip {
   member: MemberRow;
   origin: StopRow;
   destination: StopRow;
+}
+
+export interface TripRemoval {
+  result: TripDeleteResultDto;
+  notices: AccountNotice[];
+}
+
+export const UNSETTLED_TRIP = 'Everyone has to settle up before this trip can be deleted';
+
+function settledAll(balances: TripBalances): boolean {
+  return Object.values(balances.ledger.members).every((entry) => entry.net === 0);
+}
+
+function ownBalanceBlock(net: number, currency: string): string | null {
+  if (net === 0) return null;
+  const amount = formatMoney(Math.abs(net), currency);
+  return net < 0
+    ? `You still owe ${amount}. Settle up before removing this trip.`
+    : `You are still owed ${amount}. Settle up before removing this trip.`;
 }
 
 export class TripService {
@@ -45,11 +70,72 @@ export class TripService {
       .select({ tripId: members.tripId, memberId: members.id })
       .from(members)
       .innerJoin(trips, eq(trips.id, members.tripId))
-      .where(eq(members.userId, userId))
+      .where(and(eq(members.userId, userId), isNull(members.hiddenAt)))
       .orderBy(desc(trips.updatedAt));
     const summaries: TripSummaryDto[] = [];
     for (const row of rows) summaries.push(await this.snapshots.summary(row.tripId, row.memberId));
     return summaries;
+  }
+
+  async history(userId: string, now: number = Date.now()): Promise<TripHistoryDto[]> {
+    const rows = await this.db
+      .select({ trip: trips, member: members })
+      .from(members)
+      .innerJoin(trips, eq(trips.id, members.tripId))
+      .where(and(eq(members.userId, userId), isNull(members.hiddenAt)));
+    const entries: Array<{ dto: TripHistoryDto; upcoming: boolean; updatedAt: number }> = [];
+    for (const { trip, member } of rows) {
+      const balances = await this.snapshots.balances(trip.id);
+      const summary = this.snapshots.summaryOf(balances, member.id);
+      const settled = settledAll(balances);
+      const admin = member.role === 'ADMIN';
+      const blocked = admin ? (settled ? null : UNSETTLED_TRIP) : ownBalanceBlock(summary.myNet, trip.currency);
+      entries.push({
+        dto: {
+          ...summary,
+          role: member.role,
+          joinedAt: iso(member.joinedAt),
+          settled,
+          deleteMode: admin ? 'DELETE' : 'HIDE',
+          canDelete: blocked === null,
+          deleteBlockedReason: blocked,
+          deletesOn: retentionDate(trip.endDate),
+        },
+        upcoming: trip.endDate >= localDateOf(now, trip.timezone),
+        updatedAt: trip.updatedAt.getTime(),
+      });
+    }
+    entries.sort(
+      (a, b) =>
+        Number(b.upcoming) - Number(a.upcoming) ||
+        (a.dto.startDate < b.dto.startDate ? 1 : a.dto.startDate > b.dto.startDate ? -1 : 0) ||
+        b.updatedAt - a.updatedAt,
+    );
+    return entries.map((entry) => entry.dto);
+  }
+
+  async remove(tripId: string, userId: string): Promise<TripRemoval> {
+    const { trip, member } = await this.access.membership(tripId, userId);
+    const balances = await this.snapshots.balances(trip.id);
+    if (member.role !== 'ADMIN') {
+      const blocked = ownBalanceBlock(balances.ledger.members[member.id]?.net ?? 0, trip.currency);
+      if (blocked) throw new ConflictError(blocked);
+      await this.db
+        .update(members)
+        .set({ hiddenAt: new Date(), version: sql`${members.version} + 1` })
+        .where(eq(members.id, member.id));
+      return { result: { tripId: trip.id, mode: 'HIDDEN' }, notices: [] };
+    }
+    if (!settledAll(balances)) throw new ConflictError(UNSETTLED_TRIP);
+    const userIds = [...new Set(balances.data.members.map((entry) => entry.member.userId).filter((id): id is string => id !== null))];
+    await this.db.delete(trips).where(eq(trips.id, trip.id));
+    return {
+      result: { tripId: trip.id, mode: 'DELETED' },
+      notices: userIds.map((id) => ({
+        userId: id,
+        event: { tripId: trip.id, tripName: trip.name, change: 'DELETED', byName: member.displayName },
+      })),
+    };
   }
 
   async create(userId: string, input: CreateTripInput): Promise<TripChange> {

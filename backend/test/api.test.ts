@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
+  AccountDto,
   ApiErrorBody,
   DemoStartDto,
   JoinPreviewDto,
@@ -9,10 +10,9 @@ import type {
   TripReport,
   TripSnapshot,
   TripSummaryDto,
-  UserDto,
 } from '@tripsplit/shared';
 import { stops } from '../src/db/schema';
-import { at, client, dayStart, guest, setup, tripInput, type TestContext } from './helpers';
+import { account, at, client, dayStart, setup, tripInput, type TestContext } from './helpers';
 
 let ctx: TestContext;
 
@@ -33,8 +33,8 @@ interface Party {
 }
 
 async function createParty(): Promise<Party> {
-  const aman = await guest(ctx.app, 'Aman');
-  const neha = await guest(ctx.app, 'Neha');
+  const aman = await account(ctx, 'Aman');
+  const neha = await account(ctx, 'Neha');
   const admin = client(ctx.app, aman.token);
   const late = client(ctx.app, neha.token);
   const created = await admin.post('/api/trips', tripInput());
@@ -69,12 +69,14 @@ function equalExpense(paidBy: string, amountMinor: number, occurredAt: string, e
 }
 
 describe('auth', () => {
-  it('creates a guest and reads it back', async () => {
-    const { token, user } = await guest(ctx.app, 'Riya');
+  it('creates an account and reads it back', async () => {
+    const { token, user, username } = await account(ctx, 'Riya');
     const me = await client(ctx.app, token).get('/api/me');
     expect(me.status).toBe(200);
-    const body: UserDto = me.body;
+    const body: AccountDto = me.body;
     expect(body).toEqual(user);
+    expect(body.username).toBe(username);
+    expect(body.hasPassword).toBe(true);
   });
 
   it('rejects missing and bad tokens', async () => {
@@ -82,8 +84,17 @@ describe('auth', () => {
     expect((await client(ctx.app, 'nope').get('/api/me')).status).toBe(401);
   });
 
+  it('no longer hands out guest sessions', async () => {
+    expect((await client(ctx.app).post('/api/auth/guest', { name: 'Riya' })).status).toBe(404);
+  });
+
   it('returns field errors', async () => {
-    const res = await client(ctx.app).post('/api/auth/guest', { name: '  ' });
+    const res = await client(ctx.app).post('/api/auth/signup', {
+      name: '  ',
+      username: 'ok_name',
+      email: 'a@b.co',
+      password: 'trips4ever',
+    });
     expect(res.status).toBe(400);
     const body: ApiErrorBody = res.body;
     expect(body.error.code).toBe('VALIDATION');
@@ -91,7 +102,7 @@ describe('auth', () => {
   });
 
   it('stores a UPI id', async () => {
-    const { token } = await guest(ctx.app, 'Karan');
+    const { token } = await account(ctx, 'Karan');
     const res = await client(ctx.app, token).patch('/api/me', { upiId: 'karan@okaxis' });
     expect(res.status).toBe(200);
     const bad = await client(ctx.app, token).patch('/api/me', { upiId: 'not a upi' });
@@ -134,7 +145,7 @@ describe('trips and joining', () => {
 
   it('blocks outsiders and unknown trips', async () => {
     const { snapshot } = await createParty();
-    const stranger = await guest(ctx.app, 'Stranger');
+    const stranger = await account(ctx, 'Stranger');
     expect((await client(ctx.app, stranger.token).get(`/api/trips/${snapshot.trip.id}`)).status).toBe(403);
     expect((await client(ctx.app, stranger.token).get(`/api/trips/${randomUUID()}`)).status).toBe(404);
     expect((await client(ctx.app).get('/api/join/ZZZZZZ')).status).toBe(404);
@@ -169,13 +180,13 @@ describe('trips and joining', () => {
     const withDev: TripSnapshot = added.body;
     const dev = withDev.members.find((m) => m.displayName === 'Dev');
     expect(dev?.userId).toBeNull();
-    const devUser = await guest(ctx.app, 'Devansh');
+    const devUser = await account(ctx, 'Devansh');
     const claim = await client(ctx.app, devUser.token).post(`/api/join/${snapshot.trip.joinCode}`, {
       activeFrom: dayStart(1),
       claimMemberId: dev?.id,
     });
     expect(claim.status).toBe(201);
-    const second = await guest(ctx.app, 'Impostor');
+    const second = await account(ctx, 'Impostor');
     const again = await client(ctx.app, second.token).post(`/api/join/${snapshot.trip.joinCode}`, {
       activeFrom: dayStart(1),
       claimMemberId: dev?.id,

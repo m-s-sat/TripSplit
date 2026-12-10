@@ -4,12 +4,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRight, ChevronLeft, UserPlus } from 'lucide-react';
 import { formatDateShort, type MemberDto, type TripDto } from '@tripsplit/shared';
-import type { DemoState } from '@/lib/session';
+import { Avatar } from '@/components/ui/bits';
+import { useSession, type DemoState } from '@/lib/session';
 import { PersonaSwitcher } from '../PersonaSwitcher';
 import { PeopleLink } from './PeopleLink';
 
 const AVATAR_LIMIT = 6;
 const AVATAR_SIZE = 24;
+const PROFILE_AVATAR_SIZE = 32;
+const PROFILE_AVATAR_COLOR = '#4338CA';
 
 interface TripMobileHeaderProps {
   trip: TripDto;
@@ -23,6 +26,7 @@ interface TripMobileHeaderProps {
 }
 
 export function TripMobileHeader({ trip, base, members, online, peopleLabel, demo, status, onInvite }: TripMobileHeaderProps) {
+  const { account } = useSession();
   return (
     <header className="sticky top-0 z-30 -mx-4 bg-paper/90 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
       <div className="flex items-center gap-2">
@@ -48,6 +52,11 @@ export function TripMobileHeader({ trip, base, members, online, peopleLabel, dem
         >
           <UserPlus className="size-4" aria-hidden />
         </button>
+        {account ? (
+          <Link href="/profile" aria-label="Profile" className="-mr-1 rounded-full p-1 hover:bg-ink/5">
+            <Avatar name={account.name} color={PROFILE_AVATAR_COLOR} size={PROFILE_AVATAR_SIZE} />
+          </Link>
+        ) : null}
       </div>
       <div className="mt-2 flex items-center gap-2 pl-8">
         <PeopleLink

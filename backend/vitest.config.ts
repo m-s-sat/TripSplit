@@ -6,6 +6,8 @@ const root = fileURLToPath(new URL('.', import.meta.url)).replace(/^[a-z]:/, (dr
 export default defineConfig({
   root,
   test: {
+    hookTimeout: 60_000,
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

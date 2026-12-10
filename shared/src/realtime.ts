@@ -41,9 +41,29 @@ export interface WatchAck {
   error?: string;
 }
 
+export const SESSION_REVOKE_REASONS = ['SIGNED_IN_ELSEWHERE', 'SIGNED_OUT', 'PASSWORD_CHANGED'] as const;
+export type SessionRevokeReason = (typeof SESSION_REVOKE_REASONS)[number];
+
+export interface SessionRevokedEvent {
+  reason: SessionRevokeReason;
+  at: string;
+}
+
+export const ACCOUNT_TRIP_CHANGES = ['ADDED', 'DELETED'] as const;
+export type AccountTripChange = (typeof ACCOUNT_TRIP_CHANGES)[number];
+
+export interface AccountTripEvent {
+  tripId: string;
+  tripName: string;
+  change: AccountTripChange;
+  byName: string | null;
+}
+
 export interface ServerToClientEvents {
   'trip:changed': (event: TripChangedEvent) => void;
   presence: (event: PresenceEvent) => void;
+  'session:revoked': (event: SessionRevokedEvent) => void;
+  'account:trip': (event: AccountTripEvent) => void;
 }
 
 export interface ClientToServerEvents {

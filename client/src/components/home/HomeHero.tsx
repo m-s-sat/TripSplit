@@ -44,7 +44,7 @@ export function HomeHero() {
           </Link>
         </div>
         <p className="mt-3 text-center text-[12px] text-white/50 sm:text-left lg:mt-4">
-          The demo is a private copy of a finished Rajasthan trip with 4 friends.
+          The demo is a private copy of a finished Rajasthan trip with 4 friends. No account needed.
         </p>
       </div>
       <div className="relative hidden lg:block">

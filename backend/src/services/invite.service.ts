@@ -1,11 +1,14 @@
-import { and, eq, sql } from 'drizzle-orm';
-import type { JoinPreviewDto, JoinResultDto, JoinTripInput } from '@tripsplit/shared';
-import { ConflictError, NotFoundError, TripLockedError } from '../core/errors';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import type { EmailInviteDto, JoinPreviewDto, JoinResultDto, JoinTripInput } from '@tripsplit/shared';
+import { ConflictError, NotFoundError, TooManyRequestsError, TripLockedError } from '../core/errors';
 import type { Db } from '../db/client';
 import { isUniqueViolation } from '../db/errors';
-import { members, trips, type TripRow } from '../db/schema';
+import { members, trips, users, type TripRow } from '../db/schema';
+import type { Mailer } from '../infra/mail/mailer';
+import { tripInviteEmail } from '../infra/mail/templates';
+import type { KeyValueStore } from '../infra/store/key-value-store';
 import { JoinCode } from '../utils/join-code';
-import { dayPhrase } from '../utils/phrases';
+import { dayPhrase, tripDatesPhrase } from '../utils/phrases';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
 import type { MemberService } from './member.service';
@@ -16,13 +19,63 @@ export interface JoinOutcome {
   change: TripChange | null;
 }
 
+export const INVITE_COOLDOWN_SECONDS = 10 * 60;
+export const INVITES_PER_DAY = 30;
+
 export class InviteService {
   constructor(
     private readonly db: Db,
     private readonly access: AccessService,
     private readonly activity: ActivityService,
     private readonly members: MemberService,
+    private readonly store: KeyValueStore,
+    private readonly mailer: Mailer,
+    private readonly appUrl: string,
   ) {}
+
+  async inviteByEmail(tripId: string, userId: string, email: string): Promise<EmailInviteDto> {
+    const { trip, member } = await this.access.editableMembership(tripId, userId);
+    const [account] = await this.db.select({ username: users.username }).from(users).where(eq(users.email, email));
+    if (account) {
+      throw new ConflictError(
+        account.username
+          ? `That email belongs to @${account.username}. Add them from search instead.`
+          : 'That email already has an account. Add them from search instead.',
+      );
+    }
+
+    const cooldownKey = `invite:${trip.id}:${email}`;
+    if (!(await this.store.set(cooldownKey, userId, { ttlSeconds: INVITE_COOLDOWN_SECONDS, onlyIfAbsent: true }))) {
+      const minutes = Math.max(1, Math.ceil((await this.store.ttl(cooldownKey)) / 60));
+      throw new TooManyRequestsError(
+        `This email was invited a moment ago. You can send another invite in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+      );
+    }
+    const dailyKey = `invite:daily:${userId}`;
+    if ((await this.store.incr(dailyKey, 24 * 3600)) > INVITES_PER_DAY) {
+      await this.store.del(cooldownKey);
+      throw new TooManyRequestsError(
+        `You can send up to ${INVITES_PER_DAY} invite emails a day. Try again tomorrow or share the invite link.`,
+      );
+    }
+
+    const link = `${this.appUrl}/j/${trip.joinCode}?email=${encodeURIComponent(email)}`;
+    const content = tripInviteEmail({
+      inviterName: member.displayName,
+      tripName: trip.name,
+      originLabel: trip.originLabel,
+      destinationLabel: trip.destinationLabel,
+      dates: tripDatesPhrase(trip.startDate, trip.endDate),
+      link,
+    });
+    try {
+      await this.mailer.send({ to: email, ...content });
+    } catch (error) {
+      await this.store.del(cooldownKey);
+      throw error;
+    }
+    return { email, resendInSeconds: INVITE_COOLDOWN_SECONDS };
+  }
 
   async preview(code: string, viewerId: string | null): Promise<JoinPreviewDto> {
     const trip = await this.tripByCode(code);
@@ -48,7 +101,13 @@ export class InviteService {
     const user = await this.access.user(userId);
     const trip = await this.tripByCode(code);
     const existing = await this.memberOf(trip.id, userId);
-    if (existing) return { result: { tripId: trip.id, memberId: existing }, change: null };
+    if (existing) {
+      await this.db
+        .update(members)
+        .set({ hiddenAt: null, version: sql`${members.version} + 1` })
+        .where(and(eq(members.id, existing), isNotNull(members.hiddenAt)));
+      return { result: { tripId: trip.id, memberId: existing }, change: null };
+    }
     if (trip.status === 'CLOSED') throw new TripLockedError();
 
     if (input.claimMemberId) {
