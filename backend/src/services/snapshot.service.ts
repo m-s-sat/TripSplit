@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 import {
   buildReport,
   computeLedger,
@@ -6,6 +6,7 @@ import {
   tripWindow,
   type ExpenseDto,
   type Ledger,
+  type PendingInvitationDto,
   type ReportExpense,
   type ReportInput,
   type TripReport,
@@ -23,6 +24,7 @@ import {
   members,
   stops,
   transfers,
+  tripInvitations,
   trips,
   users,
   type ExpenseRow,
@@ -55,8 +57,7 @@ export interface TripBalances {
 export class SnapshotService {
   constructor(private readonly db: Db) {}
 
-  async load(tripId: string): Promise<TripData> {
-    const db = this.db;
+  async load(tripId: string, db: Db = this.db): Promise<TripData> {
     const [trip] = await db.select().from(trips).where(eq(trips.id, tripId));
     if (!trip) throw new NotFoundError('This trip does not exist or was deleted');
     const [memberRows, periodRows, stopRows, legRows, expenseRows, participantRows, transferRows] = await Promise.all([
@@ -132,6 +133,24 @@ export class SnapshotService {
     };
   }
 
+  async pendingInvitations(tripId: string, viewer: MemberRow, now: number = Date.now()): Promise<PendingInvitationDto[]> {
+    const rows = await this.db
+      .select({ invitation: tripInvitations, name: users.name, username: users.username })
+      .from(tripInvitations)
+      .innerJoin(users, eq(users.id, tripInvitations.inviteeUserId))
+      .where(and(eq(tripInvitations.tripId, tripId), eq(tripInvitations.status, 'PENDING'), gt(tripInvitations.expiresAt, new Date(now))))
+      .orderBy(asc(tripInvitations.createdAt));
+    return rows.map(({ invitation, name, username }) => ({
+      id: invitation.id,
+      invitee: { id: invitation.inviteeUserId, name, username: username ?? '' },
+      invitedBy: invitation.inviterName,
+      activeFrom: iso(invitation.activeFrom),
+      createdAt: iso(invitation.createdAt),
+      expiresAt: iso(invitation.expiresAt),
+      canCancel: viewer.role === 'ADMIN' || (viewer.userId !== null && invitation.inviterUserId === viewer.userId),
+    }));
+  }
+
   async snapshot(tripId: string, meId: string): Promise<TripSnapshot> {
     const [data, activityRows] = await Promise.all([
       this.load(tripId),
@@ -139,6 +158,7 @@ export class SnapshotService {
     ]);
     const me = data.members.find((m) => m.member.id === meId)?.member;
     if (!me) throw new ForbiddenError('You are not part of this trip');
+    const invitations = await this.pendingInvitations(tripId, me);
     const input = this.reportInput(data);
     const ledger = computeLedger(input);
     const rowsById = new Map(data.expenses.map((row) => [row.id, row]));
@@ -173,6 +193,7 @@ export class SnapshotService {
       expenses: expenseDtos,
       transfers: data.transfers.map(toTransferDto).sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt)),
       activity: activityRows.map(toActivityDto),
+      invitations,
       ledger: ledger.members,
       plan: ledger.plan,
       settled: ledger.plan.length === 0,
@@ -184,8 +205,8 @@ export class SnapshotService {
     return buildReport(this.reportInput(await this.load(tripId)));
   }
 
-  async balances(tripId: string): Promise<TripBalances> {
-    const data = await this.load(tripId);
+  async balances(tripId: string, db: Db = this.db): Promise<TripBalances> {
+    const data = await this.load(tripId, db);
     return { data, ledger: computeLedger(this.reportInput(data)) };
   }
 
@@ -199,7 +220,7 @@ export class SnapshotService {
       endDate: data.trip.endDate,
       currency: data.trip.currency,
       status: data.trip.status,
-      memberCount: data.members.length,
+      memberCount: data.members.filter((m) => m.member.exitedAt === null).length,
       totalMinor: ledger.totalMinor,
       myNet: ledger.members[memberId]?.net ?? 0,
       isDemo: data.trip.isDemo,

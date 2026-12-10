@@ -8,6 +8,8 @@ export interface Membership {
   member: MemberRow;
 }
 
+export const EXITED_TRIP = 'You exited this trip. Ask someone on it to invite you again to come back.';
+
 export class AccessService {
   constructor(private readonly db: Db) {}
 
@@ -24,7 +26,8 @@ export class AccessService {
       .innerJoin(trips, eq(trips.id, members.tripId))
       .where(and(eq(members.tripId, tripId), eq(members.userId, userId)));
     const row = rows[0];
-    if (row) return row;
+    if (row && row.member.exitedAt === null) return row;
+    if (row) throw new ForbiddenError(EXITED_TRIP);
     const [trip] = await this.db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId));
     if (!trip) throw new NotFoundError('This trip does not exist or was deleted');
     throw new ForbiddenError('You are not part of this trip. Ask for the invite link to join.');

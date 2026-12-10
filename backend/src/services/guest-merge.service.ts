@@ -22,7 +22,7 @@ export class GuestMergeService {
     const rows = await db
       .select({ id: members.id })
       .from(members)
-      .where(and(eq(members.userId, userId), isNull(members.hiddenAt)));
+      .where(and(eq(members.userId, userId), isNull(members.exitedAt)));
     return rows.length;
   }
 
@@ -56,7 +56,7 @@ export class GuestMergeService {
           .where(eq(members.userId, accountId));
       }
       await tx.delete(users).where(eq(users.id, guest.id));
-      return movable.filter((member) => member.hiddenAt === null).length;
+      return movable.filter((member) => member.exitedAt === null).length;
     });
   }
 }

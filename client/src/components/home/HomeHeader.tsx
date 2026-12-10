@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { LogOut, Plus } from 'lucide-react';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { demoStore, useSession } from '@/lib/session';
 import { AccountMenu } from './AccountMenu';
 import { Logo } from './Logo';
@@ -33,7 +34,10 @@ export function HomeHeader() {
           <Plus className="size-4" aria-hidden /> New trip
         </Link>
         {status === 'authenticated' && account ? (
-          <AccountMenu account={account} />
+          <>
+            <NotificationBell />
+            <AccountMenu account={account} />
+          </>
         ) : status === 'anonymous' ? (
           <>
             <Link

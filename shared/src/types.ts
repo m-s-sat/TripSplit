@@ -1,3 +1,4 @@
+import type { PendingInvitationDto } from './notifications';
 import type { ActivityType } from './realtime';
 
 export const CATEGORIES = ['STAY', 'FOOD', 'TRANSPORT', 'ACTIVITIES', 'SHOPPING', 'OTHER'] as const;
@@ -76,6 +77,7 @@ export interface MemberDto {
   joinedAt: string;
   upiId: string | null;
   periods: PeriodDto[];
+  exitedAt: string | null;
   version: number;
 }
 
@@ -168,6 +170,7 @@ export interface TripSnapshot {
   expenses: ExpenseDto[];
   transfers: TransferDto[];
   activity: ActivityDto[];
+  invitations: PendingInvitationDto[];
   ledger: Record<string, MemberLedger>;
   plan: PlannedTransfer[];
   settled: boolean;

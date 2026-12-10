@@ -91,7 +91,11 @@ export const resetPasswordSchema = z.object({ resetToken: opaqueToken, password:
 
 export const userSearchSchema = z.object({ q: text().trim().min(1, 'Required').max(254), tripId: id.optional() });
 
-export const addAccountMemberSchema = z.object({ userId: id, activeFrom: isoDateTime });
+export const sendInvitationSchema = z.object({ userId: id, activeFrom: isoDateTime });
+
+export const notificationPageSchema = z.object({ cursor: text().max(120).optional() });
+
+export const markNotificationsReadSchema = z.object({ ids: z.array(id).min(1).max(100) });
 
 export const emailInviteSchema = z.object({ email: emailField });
 
@@ -279,5 +283,6 @@ export type GoogleAuthInput = z.input<typeof googleAuthSchema>;
 export type GoogleSignupInput = z.input<typeof googleSignupSchema>;
 export type ResetVerifyInput = z.input<typeof resetVerifySchema>;
 export type ResetPasswordInput = z.input<typeof resetPasswordSchema>;
-export type AddAccountMemberInput = z.input<typeof addAccountMemberSchema>;
+export type SendInvitationInput = z.input<typeof sendInvitationSchema>;
+export type MarkNotificationsReadInput = z.input<typeof markNotificationsReadSchema>;
 export type EmailInviteInput = z.input<typeof emailInviteSchema>;

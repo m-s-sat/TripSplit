@@ -20,7 +20,21 @@ export interface TripInviteEmailInput {
   destinationLabel: string;
   dates: string;
   link: string;
+  mode?: TripInviteMode;
 }
+
+export type TripInviteMode = 'LINK' | 'ACCOUNT';
+
+const INVITE_COPY: Record<TripInviteMode, { button: string; ignore: string }> = {
+  LINK: {
+    button: 'Join the trip',
+    ignore: 'Did not expect this invite? You can safely ignore this email. You only join the trip if you open the link and choose to.',
+  },
+  ACCOUNT: {
+    button: 'See the invite',
+    ignore: 'Did not expect this invite? You can decline it in TripSplit or simply ignore it. You only join the trip if you accept.',
+  },
+};
 
 const COLOR = {
   ink: '#0f1226',
@@ -236,7 +250,8 @@ export function tripInviteEmail(input: TripInviteEmailInput): EmailContent {
   const route = `${oneLine(input.originLabel)} to ${oneLine(input.destinationLabel)}`;
   const subject = `${inviter} invited you to ${tripName} on TripSplit`;
   const link = escapeHtml(input.link);
-  const ignore = 'Did not expect this invite? You can safely ignore this email. You only join the trip if you open the link and choose to.';
+  const copy = INVITE_COPY[input.mode ?? 'LINK'];
+  const ignore = copy.ignore;
 
   const body = [
     heading('You are invited on a trip'),
@@ -257,7 +272,7 @@ export function tripInviteEmail(input: TripInviteEmailInput): EmailContent {
     `            <table role="presentation" cellpadding="0" cellspacing="0" border="0" class="ts-button" style="margin:28px 0 22px 0;">
               <tr>
                 <td align="center" bgcolor="${COLOR.brand}" style="border-radius:12px;background-color:${COLOR.brand};">
-                  <a href="${link}" target="_blank" rel="noopener" style="display:inline-block;padding:15px 30px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;">Join the trip</a>
+                  <a href="${link}" target="_blank" rel="noopener" style="display:inline-block;padding:15px 30px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;">${copy.button}</a>
                 </td>
               </tr>
             </table>`,
@@ -280,7 +295,7 @@ export function tripInviteEmail(input: TripInviteEmailInput): EmailContent {
     `Route: ${route}`,
     `Dates: ${input.dates}`,
     '',
-    `Join the trip: ${input.link}`,
+    `${copy.button}: ${input.link}`,
     '',
     ignore,
     '',

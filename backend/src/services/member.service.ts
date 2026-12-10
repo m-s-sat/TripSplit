@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { MEMBER_COLORS, type ActivityType, type AddMemberInput, type Role, type UpdateMemberInput } from '@tripsplit/shared';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors';
+import { BadRequestError, ConflictError, ForbiddenError } from '../core/errors';
 import type { Db } from '../db/client';
-import { isUniqueViolation } from '../db/errors';
-import { memberPeriods, members, users, type MemberRow, type TripRow } from '../db/schema';
+import { memberPeriods, members, type MemberRow, type TripRow } from '../db/schema';
 import { dayPhrase, leavingPhrase } from '../utils/phrases';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
-import type { AccountNotice, TripChange } from './types';
+import type { ExitedMembersGuard } from './exit-guard';
+import type { TripChange } from './types';
 
 const STALE_MEMBER = 'Someone else edited this person just now. We loaded their version.';
 
@@ -22,22 +22,17 @@ export interface NewMember {
   joinedAt?: Date;
 }
 
-export interface AccountMemberInput {
-  userId: string;
-  activeFrom: string;
-}
-
-export interface AccountMemberOutcome {
-  change: TripChange;
-  notice: AccountNotice;
-}
-
 export class MemberService {
   constructor(
     private readonly db: Db,
     private readonly access: AccessService,
     private readonly activity: ActivityService,
+    private readonly guard: ExitedMembersGuard,
   ) {}
+
+  static assertPresent(member: MemberRow): void {
+    if (member.exitedAt !== null) throw new BadRequestError(`${member.displayName} exited this trip. Invite them again to make changes.`);
+  }
 
   static nextColor(existing: Array<{ color: string }>): string {
     const used = new Set(existing.map((m) => m.color));
@@ -70,7 +65,7 @@ export class MemberService {
 
   async add(tripId: string, userId: string, input: AddMemberInput): Promise<TripChange> {
     const { trip, member: actor } = await this.access.editableMembership(tripId, userId);
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'MEMBERS', async (tx) => {
       const added = await this.insert(
         trip,
         { userId: null, displayName: input.displayName, role: 'MEMBER', activeFrom: input.activeFrom },
@@ -89,46 +84,10 @@ export class MemberService {
     return { tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED' };
   }
 
-  async addAccount(tripId: string, userId: string, input: AccountMemberInput): Promise<AccountMemberOutcome> {
-    const { trip, member: actor } = await this.access.editableMembership(tripId, userId);
-    const [target] = await this.db.select().from(users).where(eq(users.id, input.userId));
-    if (!target || target.isDemo || target.username === null) throw new NotFoundError('That account does not exist');
-    const handle = `@${target.username}`;
-    const alreadyThere = new ConflictError(`${handle} is already on this trip`);
-    const [existing] = await this.db
-      .select()
-      .from(members)
-      .where(and(eq(members.tripId, trip.id), eq(members.userId, target.id)));
-    if (existing && existing.hiddenAt === null) throw alreadyThere;
-
-    try {
-      await this.db.transaction(async (tx) => {
-        if (existing) {
-          await tx
-            .update(members)
-            .set({ hiddenAt: null, version: sql`${members.version} + 1` })
-            .where(eq(members.id, existing.id));
-        } else {
-          await this.insert(trip, { userId: target.id, displayName: target.name, role: 'MEMBER', activeFrom: input.activeFrom }, tx);
-        }
-        const message = existing
-          ? `${actor.displayName} added ${handle} back to the trip`
-          : `${actor.displayName} added ${handle} from ${dayPhrase(input.activeFrom, trip)}`;
-        await this.activity.log({ tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED', message }, tx);
-      });
-    } catch (error) {
-      if (isUniqueViolation(error)) throw alreadyThere;
-      throw error;
-    }
-    return {
-      change: { tripId: trip.id, actorMemberId: actor.id, type: 'MEMBER_ADDED' },
-      notice: { userId: target.id, event: { tripId: trip.id, tripName: trip.name, change: 'ADDED', byName: actor.displayName } },
-    };
-  }
-
   async update(tripId: string, memberId: string, userId: string, input: UpdateMemberInput): Promise<TripChange> {
     const { trip, member: actor } = await this.access.editableMembership(tripId, userId);
     const target = await this.access.tripMember(trip.id, memberId);
+    MemberService.assertPresent(target);
     const isSelf = target.id === actor.id;
     const isAdmin = actor.role === 'ADMIN';
     if (!isSelf && !isAdmin) throw new ForbiddenError('You can only change your own details');
@@ -139,7 +98,7 @@ export class MemberService {
     let type: ActivityType = 'MEMBER_UPDATED';
     let message = isSelf ? `${actor.displayName} updated their details` : `${actor.displayName} updated ${target.displayName}`;
 
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'MEMBERS', async (tx) => {
       if (input.role === 'MEMBER' && target.role === 'ADMIN') await this.assertAnotherAdmin(tx, trip.id);
 
       const [updated] = await tx
@@ -186,8 +145,9 @@ export class MemberService {
   async rejoin(tripId: string, memberId: string, userId: string, activeFrom: string): Promise<TripChange> {
     const { trip, member: actor } = await this.access.editableMembership(tripId, userId);
     const target = await this.access.tripMember(trip.id, memberId);
+    MemberService.assertPresent(target);
     if (target.id !== actor.id && actor.role !== 'ADMIN') throw new ForbiddenError('Only admins can bring someone else back');
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'MEMBERS', async (tx) => {
       const periods = await this.periodsOf(tx, target.id);
       const latest = periods[periods.length - 1];
       if (!latest || !latest.activeUntil) throw new BadRequestError(`${target.displayName} is still on the trip`);
@@ -221,7 +181,7 @@ export class MemberService {
     const admins = await db
       .select({ id: members.id })
       .from(members)
-      .where(and(eq(members.tripId, tripId), eq(members.role, 'ADMIN')));
+      .where(and(eq(members.tripId, tripId), eq(members.role, 'ADMIN'), isNull(members.exitedAt)));
     if (admins.length <= 1) throw new BadRequestError('A trip needs at least one admin. Make someone else an admin first.');
   }
 }

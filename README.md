@@ -36,6 +36,7 @@ The API runs on Render's free plan, so the first request after a quiet spell can
 - [Realtime](#realtime)
 - [Accounts and sessions](#accounts-and-sessions)
 - [Inviting people and trip history](#inviting-people-and-trip-history)
+- [Invitations, notifications and exiting](#invitations-notifications-and-exiting)
 - [The shared engine](#the-shared-engine)
 - [How the hard parts work](#how-the-hard-parts-work)
 - [Frontend](#frontend)
@@ -103,10 +104,13 @@ Section 4 of the brief is the base. Everything below goes beyond it, and all of 
 | Google sign in | One tap with Google. Signing in with a Google account that has no TripSplit account opens sign up with the name and email filled in |
 | Email codes | Sign in with a code sent by email instead of a password, and reset a forgotten password the same way. Emails use a branded HTML template |
 | One device at a time | Signing in on a new device signs the old one out at once, over the socket, with no refresh |
-| Find people by username or email | One search box finds people by username or email as you type, adds them to the trip in one tap, says when a username is not found, and offers to email an invite to an address with no account |
+| Find people by username or email | One search box finds people by username or email as you type, sends them an invite in one tap, says when a username is not found, and offers to email an invite to an address with no account |
+| Invites you accept | Nobody is put on a trip without saying yes. An invite waits in the person's notifications until they accept or decline it, and the sender or an admin can cancel it |
+| Notifications | A bell with an unread count and a notifications page tell you about invites, people joining or exiting, expenses split with you, payments, and trips being closed, reopened or deleted. New ones arrive live with a toast |
+| Exit a trip | A member can exit a trip once their own balance is zero. They lose access, their name stays on past expenses, and they can come back if someone invites them again |
 | Trip history | A profile page lists every trip you are part of, upcoming first, with your balance and the date it will be cleaned up |
 | Automatic cleanup | Trips are deleted automatically 90 days after they end |
-| Delete only when settled | An admin can delete a trip for everyone once everyone is settled, and a member can remove it from their own history once their own balance is zero |
+| Delete only when settled | An admin can delete a trip for everyone once everyone is settled, and a member can exit it once their own balance is zero |
 | Analytics | Google Tag Manager and Google Analytics on the production site |
 | Pre-filled live demo | A private copy of the sample Rajasthan trip for every visitor, with a switcher to view it as each of the four friends |
 | Split by shares | Besides equal and exact amounts, someone can take two or more shares of an expense |
@@ -386,11 +390,14 @@ Controllers extend `Controller`, which provides `userId(req)`, `param(req, name)
 | `UsernameIndexService` | Keeps every username in a prefix tree for instant checks and suggestions, synced between API instances over Redis |
 | `GoogleAuthService` | Signs in with a verified Google ID token, links Google to an existing account with the same email, or starts Google sign up |
 | `GuestMergeService` | Moves trips joined as a guest before accounts existed into the new account |
-| `PeopleService` | Searches accounts by username prefix or exact email for the invite sheet |
-| `RetentionService` | Deletes trips 90 days after they end |
-| `TripService` | Lists my trips and my trip history, creates a trip with its start and end stops, edits details, closes and reopens, and deletes or hides a settled trip |
+| `PeopleService` | Searches accounts by username prefix or exact email for the invite sheet, marked if already on the trip or already invited |
+| `InvitationService` | Sends, cancels, accepts and declines trip invites, with limits on repeats, and counts a join by code as accepting a waiting invite |
+| `NotificationService` | Stores notifications, pages through them, keeps the unread count, marks them read and pushes new ones to the person's account room |
+| `ExitedMembersGuard` | Wraps every write that could move money and refuses it if it would change the balance of someone who exited the trip |
+| `RetentionService` | Deletes trips 90 days after they end, and notifications and finished invites after 90 days |
+| `TripService` | Lists my trips and my trip history, creates a trip with its start and end stops, edits details, closes and reopens, deletes a settled trip and lets a settled member exit |
 | `InviteService` | Join preview by code, joining as a new person, claiming a spot someone added, and email invites |
-| `MemberService` | Adds people who are not on the app, edits names, join and leave days and roles with a version check, and rejoin |
+| `MemberService` | Adds people who are not on the app, edits names, join and leave days and roles with a version check, and rejoin. People who exited cannot be edited |
 | `RouteService` | Stops, moves, reordering, legs and order key rebalancing |
 | `ExpenseService` | Create (idempotent), update with version check, soft delete and restore, and the admin-only rule for including someone outside their dates |
 | `TransferService` | Records and removes payments between people |
@@ -479,6 +486,10 @@ erDiagram
   trips ||--o{ transfers : "has"
   members ||--o{ transfers : "sends or receives"
   trips ||--o{ activity : "logs"
+  trips ||--o{ trip_invitations : "invites"
+  users ||--o{ trip_invitations : "receives"
+  users ||--o{ notifications : "gets"
+  trips |o--o{ notifications : "about"
 
   users {
     text id PK
@@ -513,7 +524,7 @@ erDiagram
     text display_name
     text role
     text color
-    timestamptz hidden_at
+    timestamptz exited_at
     int version
   }
   member_periods {
@@ -581,13 +592,39 @@ erDiagram
     text message
     timestamptz created_at
   }
+  trip_invitations {
+    text id PK
+    text trip_id FK
+    text inviter_user_id FK
+    text inviter_name
+    text invitee_user_id FK
+    timestamptz active_from
+    text status
+    timestamptz expires_at
+    timestamptz responded_at
+  }
+  notifications {
+    text id PK
+    text user_id FK
+    text type
+    text trip_id FK
+    text trip_name
+    text actor_name
+    text subject
+    bigint amount_minor
+    text invitation_id FK
+    timestamptz read_at
+    timestamptz created_at
+  }
 ```
 
 Notes on the model:
 
 - **Money** is stored as whole minor units (paise, cents) in `bigint` columns, so there are no floating point errors. Each currency knows its number of decimals, and yen has none.
 - **Accounts** live on the `users` row. Username, email and Google ID each have a unique index. Passwords are stored only as scrypt hashes. `token_version` goes up on every sign in, which ends the older session. The refresh token is stored only as a SHA-256 hash, with the previous hash kept for 30 seconds so two tabs refreshing at once both succeed. Demo personas and older guest users have no username or email.
-- **Hidden trips.** `members.hidden_at` removes a trip from one person's history without deleting it for anyone else.
+- **Exiting.** `members.exited_at` marks someone who exited the trip. The row stays so past expenses keep their name, but the person loses access and the trip leaves their lists. Migration `0002` turned the older hidden flag into this column.
+- **Invitations** have a status of `PENDING`, `ACCEPTED`, `DECLINED`, `CANCELLED` or `EXPIRED`, and expire after 30 days. A partial unique index on `(trip_id, invitee_user_id)` where the status is `PENDING` allows only one waiting invite per person per trip.
+- **Notifications** copy the trip name, the actor's name and any amount when they are written, so they still read correctly after a trip is renamed or deleted. `trip_id` and `invitation_id` are set to null when those rows go.
 - **Members and users are separate.** A member belongs to one trip. `user_id` is empty for someone added by the group who is not on the app, and is filled in when that person claims their spot. A unique index on `(trip_id, user_id)` stops one user joining a trip twice.
 - **Member periods** let one person have several stretches on a trip, such as leaving on Day 3 and rejoining on Day 5. An empty `active_until` means until the end.
 - **Participants** have a `kind`: `SELECTED` for a custom split, `EXCLUDED` to leave someone out of an everyone split, and `FORCED_IN` to charge someone who was not on the trip at the time. Only an admin can add a `FORCED_IN` row. `weight` holds shares, and `exact_minor` holds exact amounts.
@@ -618,13 +655,21 @@ All routes are under `/api`. Everything except `health`, the `auth` routes, `dem
 | GET | `/me` | Signed in | My account |
 | PATCH | `/me` | Signed in | Update my name, username or UPI ID |
 | GET | `/me/trips` | Signed in | My trip history with balances, whether each can be removed, and when it will be cleaned up |
-| GET | `/users/search?q=&tripId=` | Signed in | People by username prefix or exact email, marked if already on the trip |
+| GET | `/users/search?q=&tripId=` | Signed in | People by username prefix or exact email, marked if already on the trip or already invited (`invitationId`) |
+| GET | `/invitations` | Signed in | My invites that are waiting for an answer |
+| POST | `/invitations/:invitationId/accept` | Invitee | Join the trip from the day in the invite. `201` when you join, `200` if you were already in |
+| POST | `/invitations/:invitationId/decline` | Invitee | Decline the invite. The sender is told |
+| GET | `/notifications?cursor=` | Signed in | My notifications, newest first, 20 at a time, with the unread count and the next cursor |
+| GET | `/notifications/unread` | Signed in | `{ unread }` |
+| POST | `/notifications/read` | Signed in | Mark the given notification IDs as read |
+| POST | `/notifications/read-all` | Signed in | Mark everything as read |
 | POST | `/demo/start` | Anyone | A new demo trip with four personas and their tokens |
 | GET | `/trips` | Signed in | My trips with totals and my balance |
 | POST | `/trips` | Signed in | Create a trip. Returns its snapshot |
 | GET | `/trips/:tripId` | Member | Trip snapshot |
 | PATCH | `/trips/:tripId` | Admin | Edit trip details (versioned) |
-| DELETE | `/trips/:tripId` | Member | An admin deletes a settled trip for everyone. A member with a zero balance removes it from their own history |
+| DELETE | `/trips/:tripId` | Member | An admin deletes a settled trip for everyone. A member with a zero balance exits it |
+| POST | `/trips/:tripId/exit` | Member | Exit the trip once your own balance is zero. An admin needs another admin on the trip first |
 | POST | `/trips/:tripId/close` | Admin | Close and lock the trip |
 | POST | `/trips/:tripId/reopen` | Admin | Reopen the trip |
 | GET | `/trips/:tripId/report` | Member | Totals, categories, days, plan and debt counts |
@@ -632,7 +677,8 @@ All routes are under `/api`. Everything except `health`, the `auth` routes, `dem
 | POST | `/join/:code` | Signed in | Join as a new person or claim a spot |
 | POST | `/trips/:tripId/invites/email` | Member | Email an invite link to an address with no account |
 | POST | `/trips/:tripId/members` | Member | Add someone who is not on the app |
-| POST | `/trips/:tripId/members/account` | Member | Add an existing account to the trip. They see it at once |
+| POST | `/trips/:tripId/invitations` | Member | Invite an account from a chosen day. They join only if they accept |
+| DELETE | `/trips/:tripId/invitations/:invitationId` | Sender or admin | Cancel a waiting invite |
 | PATCH | `/trips/:tripId/members/:memberId` | Self or admin | Name, join and leave days, role (versioned) |
 | POST | `/trips/:tripId/members/:memberId/rejoin` | Self or admin | Start a new active period |
 | POST | `/trips/:tripId/stops` | Member | Add a stop between two stops |
@@ -648,7 +694,7 @@ All routes are under `/api`. Everything except `health`, the `auth` routes, `dem
 | POST | `/trips/:tripId/transfers` | Member | Record a payment |
 | DELETE | `/trips/:tripId/transfers/:transferId` | Member | Remove a payment |
 
-Every route that changes a trip returns the new `TripSnapshot`. While a trip is closed, joining and every change to people, stops, expenses and payments is refused with `423 LOCKED`. Adding an expense participant with kind `FORCED_IN` (Include anyway) needs an admin, and a member gets `403 FORBIDDEN`.
+Every route that changes a trip returns the new `TripSnapshot`, which also lists the invites still waiting for an answer. While a trip is closed, joining and every change to people, stops, expenses and payments is refused with `423 LOCKED`. Adding an expense participant with kind `FORCED_IN` (Include anyway) needs an admin, and a member gets `403 FORBIDDEN`.
 
 ## Realtime
 
@@ -660,10 +706,13 @@ Socket.io runs on the same port as the API. The client sends its access or demo 
 | Client to server | `trip:unwatch` | `tripId` | Leave the room |
 | Server to client | `trip:changed` | `{ tripId, type, actorMemberId, at }` | Something changed. `type` is one of the activity types such as `EXPENSE_ADDED` |
 | Server to client | `presence` | `{ tripId, memberIds }` | Who has the trip open right now |
-| Server to client | `account:trip` | `{ tripId, tripName, change, byName }` | Someone added you to a trip, or deleted a trip you were in. Your trip list updates and a toast says who |
+| Server to client | `account:trip` | `{ tripId, tripName, change, byName }` | You joined a trip, exited one, or a trip you were in was deleted. Your trip list updates, and an open trip page you can no longer see closes |
+| Server to client | `notification:new` | `{ notification, unread }` | A new notification. The bell count and the list update and a toast shows it |
+| Server to client | `notification:sync` | `{ unread }` | Notifications were read, or an invite changed, in another tab or by someone else |
 | Server to client | `session:revoked` | `{ reason, at }` | This session ended because the account signed in elsewhere, signed out or changed its password. The socket is then closed |
 
-- Each trip has a room named `trip:<id>`, and each account has a room named `user:<id>` for `account:trip` and `session:revoked`.
+- Each trip has a room named `trip:<id>`, and each account has a room named `user:<id>` for `account:trip`, notifications and `session:revoked`.
+- When someone exits a trip, the server takes their sockets out of that trip's room at once, so they stop getting its changes and drop out of presence.
 - Presence counts connections per member, so a person with two tabs open stays online until both close.
 - The client waits 120 ms after a `trip:changed` event before refetching, so a burst of changes causes one request. It shows "Name just made a change" only for other people's changes.
 - When the connection drops, a Reconnecting label appears. On reconnect the client watches the trip again and refetches.
@@ -714,13 +763,13 @@ The invite sheet has one input for both usernames and emails, searched as you ty
 
 | You type | What happens |
 | --- | --- |
-| `@riy` or `riy` | Usernames starting with `riy` from the prefix tree, with **Add** next to each one, or **On this trip** if they are already in |
+| `@riy` or `riy` | Usernames starting with `riy` from the prefix tree, with **Invite** next to each one, **Invited** if an invite is waiting, or **On this trip** if they are already in |
 | A username nobody has | **Username not found** |
 | `riya@exam` | **Keep typing the full email** |
-| A full email with an account | That person, ready to add |
+| A full email with an account | That person, ready to invite |
 | A full email with no account | **Invite** sends an email with the join link, then shows it as sent with a countdown before it can be sent again |
 
-Adding an account puts them on the trip from the chosen day, and they get the trip in their list with a toast at once, over their account room. The join link and the six-letter code still work for anyone.
+Inviting an account sends them an invite for the chosen day. They join only when they accept it. The join link and the six-letter code still work for anyone.
 
 ### Profile and trip history
 
@@ -729,11 +778,53 @@ Adding an account puts them on the trip from the chosen day, and they get the tr
 | Who | Can remove the trip when | What happens |
 | --- | --- | --- |
 | Admin | Everyone in the trip is settled | The trip is deleted for everyone, and each member gets a toast |
-| Member | Their own balance is zero | The trip is hidden from their history only |
+| Member | Their own balance is zero | They exit the trip: it leaves their lists and they lose access, while their name stays on past expenses |
 
 ### Cleanup after 90 days
 
-Once an hour the API deletes every trip whose end date is more than 90 days ago. A Redis lock makes sure only one API instance runs the sweep.
+Once an hour the API deletes every trip whose end date is more than 90 days ago, along with notifications older than 90 days and invites that finished more than 90 days ago. A Redis lock makes sure only one API instance runs the sweep.
+
+## Invitations, notifications and exiting
+
+### Invites you accept
+
+Nobody is put on a trip without saying yes:
+
+1. A member searches for someone and taps **Invite**, choosing the day they join from.
+2. The person gets a notification and an email that links to their notifications. The trip also appears under **You're invited** on their home page. Until they accept they cannot open the trip.
+3. **Accept** adds them from the chosen day, and the sender is told. **Decline** tells the sender too.
+4. The sender or an admin can cancel a waiting invite, and the invitee sees it as cancelled.
+
+| Rule | Why |
+| --- | --- |
+| One waiting invite per person per trip | A database index enforces it, so two taps cannot send two |
+| After a decline, the same trip waits 24 hours before inviting that person again | Stops repeated asking |
+| Up to 50 waiting invites per trip, and 30 invites a day per sender across email and in-app invites | Limits spam |
+| Invites expire after 30 days | Old invites do not stay open forever |
+| No invites in demo trips | Real accounts never land in a sandbox |
+| Joining with the code while an invite waits counts as accepting it | The sender still hears that it worked |
+
+### Notifications
+
+The bell shows the unread count (99+ at most). The notifications page lists the newest first, 20 at a time, with **Mark all as read**, and invites can be accepted or declined right there. Tapping a notification marks it read and opens the most useful screen, such as Expenses for a new expense or Balances for a payment.
+
+| Notification | Who gets it |
+| --- | --- |
+| Invite | The person invited |
+| Invite accepted or declined | The person who sent it, if they are still on the trip |
+| Someone joined | The trip's admins, when someone joins with the code or accepts an invite |
+| Someone exited | The trip's admins |
+| Expense added | Everyone with a share of it, except the person who added it |
+| Payment | The person paid, and the payer when someone else records it for them |
+| Trip closed, reopened or deleted | Everyone on the trip except the admin who did it |
+
+Nobody is notified about their own actions, about demo trips, or about trips they exited. New notifications arrive live over the account room. Reading them in one tab updates the count in the others.
+
+### Exiting a trip
+
+A member can exit once their own balance is zero. Exiting takes the trip out of their lists, ends their access and live updates, and tells the admins. Their name stays on past expenses, shown as **Exited**. An admin can exit only when another admin remains. If nobody else on the trip has an account, the admin should delete the trip instead.
+
+Because splits are worked out from the expenses every time, a later change could quietly move money onto someone who already left, for example an everyone split dated during their days, or a new person joining from Day 1. `ExitedMembersGuard` checks the balances of exited people before and after every expense, payment and people change in the same database transaction, and rolls the change back if any of them would move. The app leaves exited people out of new expenses for you. Coming back by invite or with the code restores the same person, with their history.
 
 ## The shared engine
 
@@ -859,6 +950,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 - **One device per account.** A token version checked on every request and socket connection ends an older session at once, and a password reset ends every other session.
 - **Passwords and codes.** Passwords are hashed with scrypt and a random salt and compared in constant time. Email codes are stored as HMACs, expire after 10 minutes and are limited in tries and sends.
 - **Google.** ID tokens are checked against Google's published RS256 keys, with the audience, issuer, expiry and verified email all checked on the server.
+- **Consent.** Nobody can be put on a trip by someone else: an invite waits for the person to accept, and until then they see only the trip name, route, dates and who invited them. People who exited lose access at once, over HTTP and over the socket.
 - **Authorisation.** Every trip request and every socket `trip:watch` checks membership in the database. Admin actions and closed trips are enforced in the services, not only hidden in the UI. For example, including someone in an expense outside their dates returns `403` for a member, and the UI offers it only to admins.
 - **Input.** Every body is validated with zod. Route parameters are length checked, and bodies are capped at 200 kB.
 - **API transport and headers.** helmet headers, a CORS allowlist from `CORS_ORIGINS`, and the same allowlist for Socket.io.
@@ -901,7 +993,7 @@ Stops are ordered by fractional index keys. Inserting or moving a stop writes on
 npm test
 ```
 
-There are 394 tests (shared 53, backend 97, client 244), run by Vitest across the three packages:
+There are 446 tests (shared 59, backend 114, client 273), run by Vitest across the three packages:
 
 | Suite | Covers |
 | --- | --- |
@@ -913,12 +1005,14 @@ There are 394 tests (shared 53, backend 97, client 244), run by Vitest across th
 | `backend/test/api.test.ts`: *including someone outside their dates* | Only an admin can include someone anyway (`403` for a member), a member can still edit an expense that keeps an admin's choice, and a member cannot add someone anyway on edit |
 | `backend/test/api.test.ts`: member versions | Member edits require a version, a stale member edit gets `409 CONFLICT` and the first change is kept, and every write to a person bumps the version |
 | `backend/test/api.test.ts`: compression | A large snapshot is gzip compressed when the client accepts it |
-| `backend/test/realtime.test.ts` | Sockets without a valid token or with an expired one are refused, changes and presence reach everyone watching a trip, a sign in elsewhere signs the first device out, and a person hears when someone adds them to a trip |
+| `backend/test/realtime.test.ts` | Sockets without a valid token or with an expired one are refused, changes and presence reach everyone watching a trip, a sign in elsewhere signs the first device out, and the full invite, accept, exit and delete flow arrives live on both sides |
 | `backend/test/auth.test.ts` | Sign up with an email code, the live username check, password and email code sign in, Google sign in, linking and sign up, password reset, refresh rotation and reuse, the client header on refresh, one device per account, and moving guest trips into a new account |
-| `backend/test/social.test.ts` | User search by username and email, adding an account to a trip, email invites, trip history, deleting and hiding settled trips, and the 90 day cleanup |
+| `backend/test/social.test.ts` | User search by username and email, invites that wait for an answer, declining and the 24 hour wait, cancelling, duplicates and expiry, joining by code while invited, email invites, trip history, deleting settled trips, exiting only when settled, keeping exited people settled, coming back, the last admin rule, and the 90 day cleanup |
+| `backend/test/notifications.test.ts` | Who is told about joins, expenses, payments, closing and reopening, paging with cursors, marking read, bad input, quiet demo trips and the 90 day cleanup |
+| `shared/test/notifications.test.ts` | The wording of every notification, the screen each one opens, invite status labels, and the invite and notification schemas |
 | `backend/test/infra.test.ts` | Telling token kinds apart, password hashing, cookie parsing, the memory store with expiry and pub/sub, the Google token verifier and the email templates |
 | `backend/test/config.test.ts` | A malformed `REDIS_URL` is refused with a clear message that never repeats the password, and Postgres SSL settings |
-| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client, its auth calls, token refresh and retry, the auth store across tabs, the sign up and sign in drafts, safe redirects after sign in, the socket client, the invite search rules, trip history copy, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, and small helpers |
+| `client/test/*.test.ts` | Unit tests for the browser library in `client/src/lib`: the typed API client, its auth calls, token refresh and retry, the auth store across tabs, the sign up and sign in drafts, safe redirects after sign in, the socket client, the invite search rules, trip history copy, mapping zod issues to form fields and time zone defaults, the session store and demo persona switching, the place catalogue and search, trip day labels, active periods and UPI links, notification links and unread counts, who can exit a trip and which members a new expense can include, and small helpers |
 
 The backend tests start a real server with an in-memory database, an in-memory store and a mailer that keeps messages in memory, so they need no setup, never touch a real database and never send email. The client tests run in Node with no browser. `npm run typecheck` checks all three packages.
 
@@ -1026,7 +1120,7 @@ flowchart LR
 
 **Google sign in.** In Google Cloud, create an OAuth client of type Web application. Add `https://tripsplit.ms-sat.live`, `http://localhost:3000` and `http://localhost` as Authorized JavaScript origins. No redirect URI is needed, because the button uses a popup. The client ID goes in both `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
 
-**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build command (`npm ci --include=dev && npm run build -w backend`), the start command, the health check at `/api/health`, Node 22 and a generated `JWT_SECRET`, and lists every other variable to fill in. Paste the contents of `backend/.env.prod` into the service's environment, but keep the `JWT_SECRET` that Render generated, since changing it signs everyone out. The build needs `--include=dev` because `NODE_ENV=production` would otherwise skip esbuild.
+**API on Render.** Create a Blueprint from this repository. `render.yaml` sets the build command (`npm ci --include=dev && npm run build -w backend`), the start command, the health check at `/api/health`, Node 22 and a generated `JWT_SECRET`, and lists every other variable to fill in. Paste the whole of `backend/.env.prod` into the service's environment. Render's bulk editor replaces the list, so the file carries every variable, including `NODE_VERSION=22` and its own `JWT_SECRET`. Keep that secret the same between deploys, since changing it signs everyone out. The build needs `--include=dev` because `NODE_ENV=production` would otherwise skip esbuild.
 
 **API domain.** Add `www.tripsplit-api.ms-sat.live` as a custom domain on the Render service, with a CNAME record to the service's `onrender.com` host. With the app and the API on the same site, set `COOKIE_SAMESITE=lax`, so the refresh cookie is a first-party cookie and works in Safari, which blocks third-party cookies.
 

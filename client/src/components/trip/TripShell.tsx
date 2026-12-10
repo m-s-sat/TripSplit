@@ -72,7 +72,7 @@ export function TripShell({ tripId, children }: TripShellProps) {
   }, [snapshot, tripId, online, openExpense, openInvite]);
 
   if (!ready || signInNeeded || query.isPending) return <ShellSkeleton />;
-  if (query.error instanceof ApiError && query.error.status === FORBIDDEN_STATUS) return <TripLocked />;
+  if (query.error instanceof ApiError && query.error.status === FORBIDDEN_STATUS) return <TripLocked message={query.error.message} />;
   if (query.isError || !view) return <TripLoadError error={query.error} onRetry={() => void query.refetch()} />;
 
   const { trip, members } = view.snapshot;

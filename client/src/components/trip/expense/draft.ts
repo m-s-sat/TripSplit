@@ -100,7 +100,7 @@ function blankDraft({ snapshot, me }: DraftSource): ExpenseDraft {
     splitType: 'EQUAL',
     excluded: [],
     forced: [],
-    selected: snapshot.members.map((m) => m.id),
+    selected: snapshot.members.filter((m) => m.exitedAt === null).map((m) => m.id),
     weights: {},
     exacts: {},
     isFixed: false,

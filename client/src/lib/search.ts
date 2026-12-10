@@ -5,6 +5,7 @@ import {
   normaliseEmail,
   normaliseUsername,
   type PublicUserDto,
+  type TripSnapshot,
   type UserSearchDto,
   type UserSearchKind,
 } from '@tripsplit/shared';
@@ -86,9 +87,22 @@ export function searchStatus(intent: SearchIntent, result: SearchResult, self: S
   return { kind: 'NO_USERNAME', username: target.query };
 }
 
-export function markUserInTrip(data: UserSearchDto | undefined, userId: string): UserSearchDto | undefined {
-  if (!data || !data.users.some((user) => user.id === userId && !user.inTrip)) return data;
-  return { ...data, users: data.users.map((user) => (user.id === userId ? { ...user, inTrip: true } : user)) };
+export function markUserInvited(data: UserSearchDto | undefined, userId: string, invitationId: string | null): UserSearchDto | undefined {
+  if (!data || !data.users.some((user) => user.id === userId && user.invitationId !== invitationId)) return data;
+  return { ...data, users: data.users.map((user) => (user.id === userId ? { ...user, invitationId } : user)) };
+}
+
+export function clearInvitation(data: UserSearchDto | undefined, invitationId: string): UserSearchDto | undefined {
+  if (!data || !data.users.some((user) => user.invitationId === invitationId)) return data;
+  return { ...data, users: data.users.map((user) => (user.invitationId === invitationId ? { ...user, invitationId: null } : user)) };
+}
+
+export function invitationFor(snapshot: Pick<TripSnapshot, 'invitations'>, userId: string): string | null {
+  return snapshot.invitations.find((invitation) => invitation.invitee.id === userId)?.id ?? null;
+}
+
+export function inviteSentMessage(username: string): string {
+  return `Invite sent to @${username}. They join once they accept.`;
 }
 
 export function peopleCount(count: number): string {

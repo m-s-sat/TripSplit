@@ -1,9 +1,10 @@
 'use client';
 
-import { EyeOff, Trash2 } from 'lucide-react';
+import { LogOut, Trash2 } from 'lucide-react';
 import type { TripHistoryDto } from '@tripsplit/shared';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
+import { EXIT_POINTS } from '@/lib/exit';
 import { deleteCopy } from './history';
 
 interface DeleteTripSheetProps {
@@ -18,15 +19,10 @@ const DELETE_POINTS = [
   'Nobody can open the trip or its invite link again.',
 ];
 
-const HIDE_POINTS = [
-  'The trip disappears from your trips and history.',
-  'Your balance and past payments stay on record for the rest of the group.',
-];
-
 export function DeleteTripSheet({ trip, pending, onCancel, onConfirm }: DeleteTripSheetProps) {
   const copy = trip ? deleteCopy(trip) : null;
   const deleting = trip?.deleteMode === 'DELETE';
-  const Icon = deleting ? Trash2 : EyeOff;
+  const Icon = deleting ? Trash2 : LogOut;
 
   return (
     <Sheet
@@ -47,7 +43,7 @@ export function DeleteTripSheet({ trip, pending, onCancel, onConfirm }: DeleteTr
       }
     >
       <ul className="grid gap-2 rounded-[22px] bg-white p-4 text-sm text-ink-soft shadow-[var(--shadow-card)]">
-        {(deleting ? DELETE_POINTS : HIDE_POINTS).map((point) => (
+        {(deleting ? DELETE_POINTS : EXIT_POINTS).map((point) => (
           <li key={point} className="flex items-start gap-2">
             <span className="mt-2 size-1.5 shrink-0 rounded-full bg-ink-soft" aria-hidden />
             {point}

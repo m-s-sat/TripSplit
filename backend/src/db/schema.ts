@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -14,6 +15,8 @@ import {
 import type {
   ActivityType,
   Category,
+  InvitationStatus,
+  NotificationType,
   ParticipantKind,
   Role,
   Scope,
@@ -90,7 +93,7 @@ export const members = pgTable(
     color: text('color').notNull(),
     joinedAt: createdAt(),
     version: integer('version').notNull().default(0),
-    hiddenAt: instant('hidden_at'),
+    exitedAt: instant('exited_at'),
   },
   (t) => [uniqueIndex('members_trip_user_idx').on(t.tripId, t.userId), index('members_user_idx').on(t.userId)],
 );
@@ -239,6 +242,54 @@ export const activity = pgTable(
   (t) => [index('activity_trip_idx').on(t.tripId, t.createdAt)],
 );
 
+export const tripInvitations = pgTable(
+  'trip_invitations',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    inviterUserId: text('inviter_user_id').references(() => users.id, { onDelete: 'set null' }),
+    inviterName: text('inviter_name').notNull(),
+    inviteeUserId: text('invitee_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    activeFrom: instant('active_from').notNull(),
+    status: text('status').$type<InvitationStatus>().notNull().default('PENDING'),
+    createdAt: createdAt(),
+    expiresAt: instant('expires_at').notNull(),
+    respondedAt: instant('responded_at'),
+  },
+  (t) => [
+    uniqueIndex('trip_invitations_pending_idx')
+      .on(t.tripId, t.inviteeUserId)
+      .where(sql`${t.status} = 'PENDING'`),
+    index('trip_invitations_invitee_idx').on(t.inviteeUserId, t.status),
+    index('trip_invitations_trip_idx').on(t.tripId, t.status),
+  ],
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: text('type').$type<NotificationType>().notNull(),
+    tripId: text('trip_id').references(() => trips.id, { onDelete: 'set null' }),
+    tripName: text('trip_name').notNull(),
+    actorName: text('actor_name'),
+    subject: text('subject'),
+    amountMinor: money('amount_minor'),
+    currency: text('currency'),
+    invitationId: text('invitation_id').references(() => tripInvitations.id, { onDelete: 'set null' }),
+    readAt: instant('read_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt), index('notifications_created_idx').on(t.createdAt)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type TripRow = typeof trips.$inferSelect;
 export type MemberRow = typeof members.$inferSelect;
@@ -249,3 +300,5 @@ export type ExpenseRow = typeof expenses.$inferSelect;
 export type ParticipantRow = typeof expenseParticipants.$inferSelect;
 export type TransferRow = typeof transfers.$inferSelect;
 export type ActivityRow = typeof activity.$inferSelect;
+export type InvitationRow = typeof tripInvitations.$inferSelect;
+export type NotificationRow = typeof notifications.$inferSelect;

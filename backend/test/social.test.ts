@@ -1,17 +1,20 @@
-import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   formatMoney,
   retentionDate,
   type ApiErrorBody,
+  type DemoStartDto,
   type EmailInviteDto,
+  type InvitationDto,
+  type NotificationPageDto,
   type TripDeleteResultDto,
   type TripHistoryDto,
   type TripSnapshot,
   type TripSummaryDto,
   type UserSearchDto,
 } from '@tripsplit/shared';
-import { users } from '../src/db/schema';
+import { members, tripInvitations, users } from '../src/db/schema';
 import { END, account, at, client, dayStart, setup, tripInput, type TestAccount, type TestContext } from './helpers';
 
 let ctx: TestContext;
@@ -35,8 +38,42 @@ async function createTrip(owner: TestAccount, input: object = tripInput()): Prom
   return snapshot;
 }
 
+async function invite(owner: TestAccount, tripId: string, person: { userId: string }, day = 1) {
+  return client(ctx.app, owner.token).post(`/api/trips/${tripId}/invitations`, { userId: person.userId, activeFrom: dayStart(day) });
+}
+
+async function accept(person: TestAccount, invitationId: string) {
+  return client(ctx.app, person.token).post(`/api/invitations/${invitationId}/accept`);
+}
+
+function invitationIdFor(snapshot: TripSnapshot, userId: string): string {
+  const found = snapshot.invitations.find((entry) => entry.invitee.id === userId);
+  if (!found) throw new Error('invitation missing');
+  return found.id;
+}
+
 async function addAccount(owner: TestAccount, tripId: string, person: TestAccount, day = 1) {
-  return client(ctx.app, owner.token).post(`/api/trips/${tripId}/members/account`, { userId: person.userId, activeFrom: dayStart(day) });
+  const sent = await invite(owner, tripId, person, day);
+  expect(sent.status).toBe(201);
+  const accepted = await accept(person, invitationIdFor(sent.body, person.userId));
+  expect(accepted.status).toBe(201);
+  return client(ctx.app, owner.token).get(`/api/trips/${tripId}`);
+}
+
+async function notificationsOf(person: TestAccount): Promise<NotificationPageDto> {
+  const res = await client(ctx.app, person.token).get('/api/notifications');
+  expect(res.status).toBe(200);
+  return res.body;
+}
+
+async function settle(payer: TestAccount, tripId: string, fromMemberId: string, toMemberId: string, amountMinor = 50000) {
+  const paid = await client(ctx.app, payer.token).post(`/api/trips/${tripId}/transfers`, {
+    fromMemberId,
+    toMemberId,
+    amountMinor,
+    method: 'UPI',
+  });
+  expect(paid.status).toBe(201);
 }
 
 async function search(viewer: TestAccount, q: string, tripId?: string) {
@@ -90,6 +127,7 @@ describe('user search', () => {
       username: quinn.username,
       name: 'Quinn',
       inTrip: false,
+      invitationId: null,
     });
   });
 
@@ -110,7 +148,7 @@ describe('user search', () => {
     const neha = await account(ctx, 'Neha');
     const outsider = await account(ctx, 'Outsider');
     const trip = await createTrip(aman);
-    expect((await addAccount(aman, trip.trip.id, neha)).status).toBe(201);
+    expect((await addAccount(aman, trip.trip.id, neha)).status).toBe(200);
     const found: UserSearchDto = (await search(aman, neha.username, trip.trip.id)).body;
     expect(found.users.find((u) => u.id === neha.userId)?.inTrip).toBe(true);
     const other: UserSearchDto = (await search(aman, outsider.username, trip.trip.id)).body;
@@ -120,54 +158,267 @@ describe('user search', () => {
   });
 });
 
-describe('adding accounts to a trip', () => {
-  it('adds a person by account and names them in the feed', async () => {
+describe('invitations', () => {
+  it('waits for the person to accept before they join', async () => {
     const aman = await account(ctx, 'Aman');
     const neha = await account(ctx, 'Neha');
     const trip = await createTrip(aman);
-    const res = await addAccount(aman, trip.trip.id, neha, 2);
-    expect(res.status).toBe(201);
-    const snapshot: TripSnapshot = res.body;
-    const added = snapshot.members.find((m) => m.userId === neha.userId);
-    expect(added?.displayName).toBe('Neha');
-    expect(added?.periods[0].activeFrom).toBe(dayStart(2));
-    expect(snapshot.activity[0].type).toBe('MEMBER_ADDED');
-    expect(snapshot.activity[0].message).toBe(`Aman added @${neha.username} from Day 2`);
+    const sent = await invite(aman, trip.trip.id, neha, 2);
+    expect(sent.status).toBe(201);
+    const snapshot: TripSnapshot = sent.body;
+    expect(snapshot.members.some((m) => m.userId === neha.userId)).toBe(false);
+    expect(snapshot.activity[0]).toMatchObject({ type: 'MEMBER_INVITED', message: `Aman invited @${neha.username}` });
+    expect(snapshot.invitations).toEqual([
+      expect.objectContaining({ invitee: { id: neha.userId, name: 'Neha', username: neha.username }, invitedBy: 'Aman', canCancel: true }),
+    ]);
+    expect((await client(ctx.app, neha.token).get(`/api/trips/${trip.trip.id}`)).status).toBe(403);
+
+    const found: UserSearchDto = (await search(aman, neha.username, trip.trip.id)).body;
+    expect(found.users.find((u) => u.id === neha.userId)).toMatchObject({ inTrip: false, invitationId: snapshot.invitations[0].id });
+
+    const waiting: InvitationDto[] = (await client(ctx.app, neha.token).get('/api/invitations')).body;
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({
+      status: 'PENDING',
+      trip: { id: trip.trip.id, name: 'Goa Getaway', originLabel: 'Mumbai', destinationLabel: 'Goa', memberCount: 1 },
+      inviter: { name: 'Aman', username: aman.username },
+      activeFrom: dayStart(2),
+    });
+    const inbox = await notificationsOf(neha);
+    expect(inbox.unread).toBe(1);
+    expect(inbox.items[0]).toMatchObject({
+      type: 'TRIP_INVITE',
+      tripId: trip.trip.id,
+      tripName: 'Goa Getaway',
+      actorName: 'Aman',
+      invitation: { id: waiting[0].id, status: 'PENDING' },
+      readAt: null,
+    });
+    await vi.waitFor(() => expect(ctx.mailer.latest(neha.email)?.subject).toBe('Aman invited you to Goa Getaway on TripSplit'));
+    expect(ctx.mailer.latest(neha.email)?.text).toContain(`See the invite: ${ctx.container.config.appUrl}/notifications`);
+
+    const accepted = await accept(neha, waiting[0].id);
+    expect(accepted.status).toBe(201);
+    expect(accepted.body).toEqual({ tripId: trip.trip.id, memberId: expect.any(String) });
+    const after: TripSnapshot = (await client(ctx.app, aman.token).get(`/api/trips/${trip.trip.id}`)).body;
+    const joined = after.members.find((m) => m.userId === neha.userId);
+    expect(joined?.periods[0].activeFrom).toBe(dayStart(2));
+    expect(after.invitations).toEqual([]);
+    expect(after.activity[0]).toMatchObject({ type: 'MEMBER_JOINED', message: 'Neha accepted the invite and joined from Day 2' });
+    expect((await notificationsOf(aman)).items[0]).toMatchObject({ type: 'INVITE_ACCEPTED', actorName: 'Neha', tripId: trip.trip.id });
     const theirs: TripSummaryDto[] = (await client(ctx.app, neha.token).get('/api/trips')).body;
     expect(theirs.map((t) => t.id)).toContain(trip.trip.id);
+    expect((await notificationsOf(neha)).unread).toBe(0);
+    expect((await notificationsOf(neha)).items[0].invitation).toEqual({ id: waiting[0].id, status: 'ACCEPTED' });
+    expect((await accept(neha, waiting[0].id)).status).toBe(409);
   });
 
-  it('refuses duplicates and unknown accounts', async () => {
+  it('lets the person decline and holds off on asking again for a day', async () => {
     const aman = await account(ctx, 'Aman');
     const neha = await account(ctx, 'Neha');
     const trip = await createTrip(aman);
-    await addAccount(aman, trip.trip.id, neha);
-    const again = await addAccount(aman, trip.trip.id, neha);
+    const id = invitationIdFor((await invite(aman, trip.trip.id, neha)).body, neha.userId);
+    const declined = await client(ctx.app, neha.token).post(`/api/invitations/${id}/decline`);
+    expect(declined.status).toBe(200);
+    expect((declined.body as InvitationDto).status).toBe('DECLINED');
+    expect((await notificationsOf(aman)).items[0]).toMatchObject({ type: 'INVITE_DECLINED', actorName: 'Neha' });
+    expect(((await client(ctx.app, aman.token).get(`/api/trips/${trip.trip.id}`)).body as TripSnapshot).invitations).toEqual([]);
+
+    const soon = await invite(aman, trip.trip.id, neha);
+    expect(soon.status).toBe(429);
+    expect(errorOf(soon.body).message).toBe(`@${neha.username} declined a recent invite. You can invite them again in 24 hours.`);
+    await ctx.container.db
+      .update(tripInvitations)
+      .set({ respondedAt: new Date(Date.now() - 25 * 3600 * 1000) })
+      .where(eq(tripInvitations.id, id));
+    expect((await invite(aman, trip.trip.id, neha)).status).toBe(201);
+    expect((await accept(neha, id)).status).toBe(409);
+  });
+
+  it('lets the sender or an admin cancel, and tells the person it is gone', async () => {
+    const { aman, neha, tripId } = await owingParty();
+    const dev = await account(ctx, 'Dev');
+    const ravi = await account(ctx, 'Ravi');
+    const fromNeha = invitationIdFor((await invite(neha, tripId, dev)).body, dev.userId);
+    const fromAman = invitationIdFor((await invite(aman, tripId, ravi)).body, ravi.userId);
+    const nehaView: TripSnapshot = (await client(ctx.app, neha.token).get(`/api/trips/${tripId}`)).body;
+    expect(nehaView.invitations.map((entry) => [entry.id, entry.canCancel])).toEqual([
+      [fromNeha, true],
+      [fromAman, false],
+    ]);
+    const refused = await client(ctx.app, neha.token).delete(`/api/trips/${tripId}/invitations/${fromAman}`);
+    expect(refused.status).toBe(403);
+    const cancelled = await client(ctx.app, aman.token).delete(`/api/trips/${tripId}/invitations/${fromNeha}`);
+    expect(cancelled.status).toBe(200);
+    expect((cancelled.body as TripSnapshot).activity[0].message).toBe(`Aman cancelled the invite for @${dev.username}`);
+    const late = await accept(dev, fromNeha);
+    expect(late.status).toBe(409);
+    expect(errorOf(late.body).message).toBe('This invite was cancelled by the person who sent it');
+    const inbox = await notificationsOf(dev);
+    expect(inbox.unread).toBe(0);
+    expect(inbox.items[0].invitation).toEqual({ id: fromNeha, status: 'CANCELLED' });
+    expect((await client(ctx.app, aman.token).delete(`/api/trips/${tripId}/invitations/${fromNeha}`)).status).toBe(404);
+  });
+
+  it('refuses duplicates, members, strangers and expired invites', async () => {
+    const aman = await account(ctx, 'Aman');
+    const neha = await account(ctx, 'Neha');
+    const dev = await account(ctx, 'Dev');
+    const trip = await createTrip(aman);
+    const first = await invite(aman, trip.trip.id, neha);
+    const again = await invite(aman, trip.trip.id, neha);
     expect(again.status).toBe(409);
-    expect(errorOf(again.body).message).toBe(`@${neha.username} is already on this trip`);
-    const ghost = await client(ctx.app, aman.token).post(`/api/trips/${trip.trip.id}/members/account`, {
-      userId: 'not-a-real-user',
+    expect(errorOf(again.body).message).toBe(`@${neha.username} already has an invite waiting`);
+    expect((await invite(aman, trip.trip.id, { userId: 'not-a-real-user' })).status).toBe(404);
+    expect((await invite(aman, trip.trip.id, aman)).status).toBe(400);
+    expect((await invite(dev, trip.trip.id, neha)).status).toBe(403);
+    expect((await accept(dev, invitationIdFor(first.body, neha.userId))).status).toBe(404);
+
+    await accept(neha, invitationIdFor(first.body, neha.userId));
+    const member = await invite(aman, trip.trip.id, neha);
+    expect(member.status).toBe(409);
+    expect(errorOf(member.body).message).toBe(`@${neha.username} is already on this trip`);
+
+    const stale = invitationIdFor((await invite(aman, trip.trip.id, dev)).body, dev.userId);
+    await ctx.container.db
+      .update(tripInvitations)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(tripInvitations.id, stale));
+    expect((await client(ctx.app, dev.token).get('/api/invitations')).body).toEqual([]);
+    const expired = await accept(dev, stale);
+    expect(expired.status).toBe(409);
+    expect(errorOf(expired.body).message).toBe('This invite expired. Ask for a new one.');
+    expect((await invite(aman, trip.trip.id, dev)).status).toBe(201);
+  });
+
+  it('counts a join by code as accepting the waiting invite', async () => {
+    const aman = await account(ctx, 'Aman');
+    const neha = await account(ctx, 'Neha');
+    const trip = await createTrip(aman);
+    const id = invitationIdFor((await invite(aman, trip.trip.id, neha)).body, neha.userId);
+    const joined = await client(ctx.app, neha.token).post(`/api/join/${trip.trip.joinCode}`, { activeFrom: dayStart(1) });
+    expect(joined.status).toBe(201);
+    const [row] = await ctx.container.db.select().from(tripInvitations).where(eq(tripInvitations.id, id));
+    expect(row?.status).toBe('ACCEPTED');
+    const types = (await notificationsOf(aman)).items.map((item) => item.type);
+    expect(types).toEqual(expect.arrayContaining(['INVITE_ACCEPTED', 'MEMBER_JOINED']));
+  });
+
+  it('keeps invites out of demo trips', async () => {
+    const neha = await account(ctx, 'Neha');
+    const demo = await client(ctx.app).post('/api/demo/start');
+    const session: DemoStartDto = demo.body;
+    const admin = session.personas.find((persona) => persona.role === 'ADMIN');
+    if (!admin) throw new Error('demo admin missing');
+    const res = await client(ctx.app, admin.token).post(`/api/trips/${session.tripId}/invitations`, {
+      userId: neha.userId,
       activeFrom: dayStart(1),
     });
-    expect(ghost.status).toBe(404);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('exiting a trip', () => {
+  it('lets a member exit only once they are square and locks them out', async () => {
+    const { aman, neha, tripId, adminId, nehaId } = await owingParty();
+    const owing = await client(ctx.app, neha.token).post(`/api/trips/${tripId}/exit`);
+    expect(owing.status).toBe(409);
+    expect(errorOf(owing.body).message).toBe(`You still owe ${formatMoney(50000, 'INR')}. Settle up before exiting this trip.`);
+
+    await settle(neha, tripId, nehaId, adminId);
+    const exited = await client(ctx.app, neha.token).post(`/api/trips/${tripId}/exit`);
+    expect(exited.status).toBe(200);
+    expect(exited.body).toEqual({ tripId, mode: 'EXITED' });
+    const blocked = await client(ctx.app, neha.token).get(`/api/trips/${tripId}`);
+    expect(blocked.status).toBe(403);
+    expect(errorOf(blocked.body).message).toBe('You exited this trip. Ask someone on it to invite you again to come back.');
+    const list: TripSummaryDto[] = (await client(ctx.app, neha.token).get('/api/trips')).body;
+    expect(list.map((t) => t.id)).not.toContain(tripId);
+
+    const view: TripSnapshot = (await client(ctx.app, aman.token).get(`/api/trips/${tripId}`)).body;
+    const gone = view.members.find((m) => m.userId === neha.userId);
+    expect(gone?.exitedAt).not.toBeNull();
+    expect(view.activity[0]).toMatchObject({ type: 'MEMBER_EXITED', message: 'Neha exited the trip' });
+    expect((await notificationsOf(aman)).items[0]).toMatchObject({ type: 'MEMBER_EXITED', actorName: 'Neha' });
+    const found: UserSearchDto = (await search(aman, neha.username, tripId)).body;
+    expect(found.users.find((u) => u.id === neha.userId)?.inTrip).toBe(false);
   });
 
-  it('brings back someone who had hidden the trip', async () => {
-    const aman = await account(ctx, 'Aman');
-    const neha = await account(ctx, 'Neha');
-    const trip = await createTrip(aman);
-    await addAccount(aman, trip.trip.id, neha);
-    const hidden: TripDeleteResultDto = (await client(ctx.app, neha.token).delete(`/api/trips/${trip.trip.id}`)).body;
-    expect(hidden.mode).toBe('HIDDEN');
-    const found: UserSearchDto = (await search(aman, neha.username, trip.trip.id)).body;
-    expect(found.users.find((u) => u.id === neha.userId)?.inTrip).toBe(false);
-    const back = await addAccount(aman, trip.trip.id, neha);
+  it('keeps an exited person settled and brings them back by invite', async () => {
+    const { aman, neha, tripId, adminId, nehaId } = await owingParty();
+    await settle(neha, tripId, nehaId, adminId);
+    expect((await client(ctx.app, neha.token).post(`/api/trips/${tripId}/exit`)).status).toBe(200);
+    const expense = {
+      title: 'Snacks',
+      amountMinor: 20000,
+      category: 'FOOD',
+      occurredAt: at(3),
+      paidByMemberId: adminId,
+      splitType: 'EQUAL',
+      scope: 'ALL',
+    };
+    const refused = await client(ctx.app, aman.token).post(`/api/trips/${tripId}/expenses`, { ...expense, participants: [] });
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused.body).message).toBe('Neha already exited the trip settled. Leave them out of this expense.');
+    const fine = await client(ctx.app, aman.token).post(`/api/trips/${tripId}/expenses`, {
+      ...expense,
+      participants: [{ memberId: nehaId, kind: 'EXCLUDED' }],
+    });
+    expect(fine.status).toBe(201);
+    const pay = await client(ctx.app, aman.token).post(`/api/trips/${tripId}/transfers`, {
+      fromMemberId: adminId,
+      toMemberId: nehaId,
+      amountMinor: 100,
+      method: 'CASH',
+    });
+    expect(pay.status).toBe(409);
+    const rename = await client(ctx.app, aman.token).patch(`/api/trips/${tripId}/members/${nehaId}`, { displayName: 'N', version: 0 });
+    expect(rename.status).toBe(400);
+
+    const back = await invite(aman, tripId, neha);
     expect(back.status).toBe(201);
-    expect((back.body as TripSnapshot).activity[0].message).toBe(`Aman added @${neha.username} back to the trip`);
-    const after: UserSearchDto = (await search(aman, neha.username, trip.trip.id)).body;
-    expect(after.users.find((u) => u.id === neha.userId)?.inTrip).toBe(true);
-    const theirs: TripSummaryDto[] = (await client(ctx.app, neha.token).get('/api/trips')).body;
-    expect(theirs.map((t) => t.id)).toContain(trip.trip.id);
+    const accepted = await accept(neha, invitationIdFor(back.body, neha.userId));
+    expect(accepted.status).toBe(201);
+    expect(accepted.body).toEqual({ tripId, memberId: nehaId });
+    const view: TripSnapshot = (await client(ctx.app, neha.token).get(`/api/trips/${tripId}`)).body;
+    expect(view.members.find((m) => m.id === nehaId)?.exitedAt).toBeNull();
+    expect(view.activity[0].message).toBe('Neha accepted the invite and came back');
+  });
+
+  it('lets someone who exited come back with the join code', async () => {
+    const { aman, neha, tripId, adminId, nehaId } = await owingParty();
+    await settle(neha, tripId, nehaId, adminId);
+    await client(ctx.app, neha.token).post(`/api/trips/${tripId}/exit`);
+    const view: TripSnapshot = (await client(ctx.app, aman.token).get(`/api/trips/${tripId}`)).body;
+    const rejoined = await client(ctx.app, neha.token).post(`/api/join/${view.trip.joinCode}`, { activeFrom: dayStart(1) });
+    expect(rejoined.status).toBe(201);
+    expect(rejoined.body).toEqual({ tripId, memberId: nehaId });
+    expect((await client(ctx.app, neha.token).get(`/api/trips/${tripId}`)).status).toBe(200);
+  });
+
+  it('keeps one admin on the trip', async () => {
+    const { aman, tripId, neha, adminId, nehaId } = await owingParty();
+    await settle(neha, tripId, nehaId, adminId);
+    const lastAdmin = await client(ctx.app, aman.token).post(`/api/trips/${tripId}/exit`);
+    expect(lastAdmin.status).toBe(400);
+    expect(errorOf(lastAdmin.body).message).toBe('A trip needs at least one admin. Make someone else an admin first.');
+    const solo = await account(ctx, 'Solo');
+    const own = await createTrip(solo);
+    const alone = await client(ctx.app, solo.token).post(`/api/trips/${own.trip.id}/exit`);
+    expect(alone.status).toBe(400);
+    expect(errorOf(alone.body).message).toBe(
+      'You are the only person on this trip with an account. Delete the trip instead once everyone is settled.',
+    );
+    const view: TripSnapshot = (await client(ctx.app, aman.token).get(`/api/trips/${tripId}`)).body;
+    const version = view.members.find((m) => m.id === nehaId)?.version;
+    const promoted = await client(ctx.app, aman.token).patch(`/api/trips/${tripId}/members/${nehaId}`, { role: 'ADMIN', version });
+    expect(promoted.status).toBe(200);
+    expect((await client(ctx.app, aman.token).post(`/api/trips/${tripId}/exit`)).status).toBe(200);
+    const rows = await ctx.container.db
+      .select({ exitedAt: members.exitedAt })
+      .from(members)
+      .where(and(eq(members.tripId, tripId), eq(members.id, adminId)));
+    expect(rows[0]?.exitedAt).not.toBeNull();
   });
 });
 
@@ -201,7 +452,7 @@ describe('email invites', () => {
     const trip = await createTrip(aman);
     const res = await client(ctx.app, aman.token).post(`/api/trips/${trip.trip.id}/invites/email`, { email: neha.email });
     expect(res.status).toBe(409);
-    expect(errorOf(res.body).message).toBe(`That email belongs to @${neha.username}. Add them from search instead.`);
+    expect(errorOf(res.body).message).toBe(`That email belongs to @${neha.username}. Invite them from search instead.`);
   });
 
   it('lets any member invite but not outsiders', async () => {
@@ -238,9 +489,9 @@ describe('trip history', () => {
     expect(theirs).toHaveLength(1);
     expect(theirs[0]).toMatchObject({
       role: 'MEMBER',
-      deleteMode: 'HIDE',
+      deleteMode: 'EXIT',
       canDelete: false,
-      deleteBlockedReason: `You still owe ${formatMoney(50000, 'INR')}. Settle up before removing this trip.`,
+      deleteBlockedReason: `You still owe ${formatMoney(50000, 'INR')}. Settle up before exiting this trip.`,
     });
   });
 });
@@ -266,13 +517,19 @@ describe('deleting trips', () => {
     expect((await client(ctx.app, neha.token).get(`/api/trips/${tripId}`)).status).toBe(404);
     const theirs: TripHistoryDto[] = (await client(ctx.app, neha.token).get('/api/me/trips')).body;
     expect(theirs.map((t) => t.id)).not.toContain(tripId);
+    expect((await notificationsOf(neha)).items[0]).toMatchObject({
+      type: 'TRIP_DELETED',
+      tripId: null,
+      tripName: 'Goa Getaway',
+      actorName: 'Aman',
+    });
   });
 
-  it('only hides the trip for a member, and only once they are square', async () => {
+  it('exits the trip for a member, and only once they are square', async () => {
     const { aman, neha, tripId, adminId, nehaId } = await owingParty();
     const owing = await client(ctx.app, neha.token).delete(`/api/trips/${tripId}`);
     expect(owing.status).toBe(409);
-    expect(errorOf(owing.body).message).toBe(`You still owe ${formatMoney(50000, 'INR')}. Settle up before removing this trip.`);
+    expect(errorOf(owing.body).message).toBe(`You still owe ${formatMoney(50000, 'INR')}. Settle up before exiting this trip.`);
 
     await client(ctx.app, neha.token).post(`/api/trips/${tripId}/transfers`, {
       fromMemberId: nehaId,
@@ -281,7 +538,7 @@ describe('deleting trips', () => {
       method: 'CASH',
     });
     const hidden = await client(ctx.app, neha.token).delete(`/api/trips/${tripId}`);
-    expect(hidden.body).toEqual({ tripId, mode: 'HIDDEN' });
+    expect(hidden.body).toEqual({ tripId, mode: 'EXITED' });
     const list: TripSummaryDto[] = (await client(ctx.app, neha.token).get('/api/trips')).body;
     expect(list.map((t) => t.id)).not.toContain(tripId);
     const history: TripHistoryDto[] = (await client(ctx.app, neha.token).get('/api/me/trips')).body;

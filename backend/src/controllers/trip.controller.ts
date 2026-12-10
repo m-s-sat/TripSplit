@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { createTripSchema, updateTripSchema } from '@tripsplit/shared';
 import { validate } from '../core/validation';
 import type { TripChangePublisher } from '../services/publisher';
-import type { TripService } from '../services/trip.service';
+import type { TripRemoval, TripService } from '../services/trip.service';
 import { TripScopedController } from './base.controller';
 
 export class TripController extends TripScopedController {
@@ -22,9 +22,11 @@ export class TripController extends TripScopedController {
   };
 
   remove = async (req: Request, res: Response): Promise<void> => {
-    const removal = await this.trips.remove(this.param(req, 'tripId'), this.userId(req));
-    this.publisher.notifyAccounts(removal.notices);
-    this.send(res, removal.result);
+    await this.finish(res, await this.trips.remove(this.param(req, 'tripId'), this.userId(req)));
+  };
+
+  exit = async (req: Request, res: Response): Promise<void> => {
+    await this.finish(res, await this.trips.exit(this.param(req, 'tripId'), this.userId(req)));
   };
 
   create = async (req: Request, res: Response): Promise<void> => {
@@ -54,4 +56,11 @@ export class TripController extends TripScopedController {
   report = async (req: Request, res: Response): Promise<void> => {
     this.send(res, await this.trips.reportFor(this.param(req, 'tripId'), this.userId(req)));
   };
+
+  private async finish(res: Response, removal: TripRemoval): Promise<void> {
+    if (removal.change) this.publisher.notify(removal.change);
+    this.publisher.notifyAccounts(removal.notices);
+    if (removal.exitedUserId) await this.publisher.leaveTrip(removal.exitedUserId, removal.result.tripId);
+    this.send(res, removal.result);
+  }
 }

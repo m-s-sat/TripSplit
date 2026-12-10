@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, PartyPopper, Smartphone } from 'lucide-react'
 import { formatMoney, type PlannedTransfer } from '@tripsplit/shared';
 import { Button } from '@/components/ui/Button';
 import { Avatar, Card } from '@/components/ui/bits';
+import { isExited } from '@/lib/exit';
 import { useTripMutation } from '@/lib/queries';
 import { api } from '@/lib/session';
 import { upiLink } from '@/lib/trip';
@@ -35,7 +36,7 @@ export function SettlePlan({ plan }: { plan: PlannedTransfer[] }) {
       {plan.map((t) => {
         const from = members.get(t.fromMemberId);
         const to = members.get(t.toMemberId);
-        if (!from || !to) return null;
+        if (!from || !to || isExited(from) || isExited(to)) return null;
         const link = trip.currency === 'INR' && t.fromMemberId === me.id ? upiLink(to, t.amountMinor, `TripSplit ${trip.name}`) : null;
         const involved = t.fromMemberId === me.id || t.toMemberId === me.id;
         return (

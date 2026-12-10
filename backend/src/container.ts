@@ -2,8 +2,10 @@ import type { AppConfig } from './config';
 import { AuthController } from './controllers/auth.controller';
 import { DemoController } from './controllers/demo.controller';
 import { ExpenseController } from './controllers/expense.controller';
+import { InvitationController } from './controllers/invitation.controller';
 import { InviteController } from './controllers/invite.controller';
 import { MemberController } from './controllers/member.controller';
+import { NotificationController } from './controllers/notification.controller';
 import { PeopleController } from './controllers/people.controller';
 import { RouteController } from './controllers/route.controller';
 import { SystemController } from './controllers/system.controller';
@@ -22,11 +24,14 @@ import { AccountService } from './services/account.service';
 import { ActivityService } from './services/activity.service';
 import { AuthService } from './services/auth.service';
 import { DemoService } from './services/demo.service';
+import { ExitedMembersGuard } from './services/exit-guard';
 import { ExpenseService } from './services/expense.service';
 import { GoogleAuthService } from './services/google-auth.service';
 import { GuestMergeService } from './services/guest-merge.service';
+import { InvitationService } from './services/invitation.service';
 import { InviteService } from './services/invite.service';
 import { MemberService } from './services/member.service';
+import { NotificationService } from './services/notification.service';
 import { OtpService } from './services/otp.service';
 import { PeopleService } from './services/people.service';
 import { TripChangePublisher } from './services/publisher';
@@ -45,6 +50,8 @@ export interface Controllers {
   people: PeopleController;
   trips: TripController;
   invites: InviteController;
+  invitations: InvitationController;
+  notifications: NotificationController;
   members: MemberController;
   route: RouteController;
   expenses: ExpenseController;
@@ -61,6 +68,8 @@ export class Container {
   readonly access: AccessService;
   readonly activity: ActivityService;
   readonly snapshots: SnapshotService;
+  readonly notifications: NotificationService;
+  readonly guard: ExitedMembersGuard;
   readonly publisher: TripChangePublisher;
   readonly usernames: UsernameIndex;
   readonly sessions: SessionService;
@@ -73,6 +82,7 @@ export class Container {
   readonly members: MemberService;
   readonly trips: TripService;
   readonly invites: InviteService;
+  readonly invitations: InvitationService;
   readonly route: RouteService;
   readonly expenses: ExpenseService;
   readonly transfers: TransferService;
@@ -94,6 +104,8 @@ export class Container {
     this.access = new AccessService(db);
     this.activity = new ActivityService(db);
     this.snapshots = new SnapshotService(db);
+    this.notifications = new NotificationService(db, this.hub, this.clock);
+    this.guard = new ExitedMembersGuard(this.snapshots);
     this.publisher = new TripChangePublisher(this.hub, this.snapshots);
     this.usernames = new UsernameIndex(db, store);
     this.sessions = new SessionService(db, this.tokens, this.versions, this.hub, this.clock);
@@ -102,15 +114,38 @@ export class Container {
     this.accounts = new AccountService(db, this.access, this.usernames, this.merger);
     this.auth = new AuthService(db, store, this.accounts, this.sessions, this.otp, new PasswordHasher(), this.merger, this.usernames);
     this.google = new GoogleAuthService(db, store, infra.google, this.accounts, this.auth, this.usernames);
-    this.people = new PeopleService(db, this.access, this.usernames);
-    this.members = new MemberService(db, this.access, this.activity);
-    this.trips = new TripService(db, this.access, this.activity, this.members, this.snapshots);
-    this.invites = new InviteService(db, this.access, this.activity, this.members, store, mailer, config.appUrl);
+    this.members = new MemberService(db, this.access, this.activity, this.guard);
+    this.invitations = new InvitationService(
+      db,
+      this.access,
+      this.activity,
+      this.members,
+      this.notifications,
+      this.guard,
+      store,
+      mailer,
+      config.appUrl,
+      this.clock,
+    );
+    this.people = new PeopleService(db, this.access, this.usernames, this.invitations);
+    this.trips = new TripService(db, this.access, this.activity, this.members, this.snapshots, this.notifications, this.guard);
+    this.invites = new InviteService(
+      db,
+      this.access,
+      this.activity,
+      this.members,
+      store,
+      mailer,
+      config.appUrl,
+      this.notifications,
+      this.invitations,
+      this.guard,
+    );
     this.route = new RouteService(db, this.access, this.activity);
-    this.expenses = new ExpenseService(db, this.access, this.activity, this.route);
-    this.transfers = new TransferService(db, this.access, this.activity);
+    this.expenses = new ExpenseService(db, this.access, this.activity, this.route, this.snapshots, this.notifications, this.guard);
+    this.transfers = new TransferService(db, this.access, this.activity, this.notifications, this.guard);
     this.demo = new DemoService(db, this.tokens, this.trips, this.members);
-    this.retention = new RetentionService(db);
+    this.retention = new RetentionService(db, this.notifications);
 
     this.controllers = {
       system: new SystemController(),
@@ -118,6 +153,8 @@ export class Container {
       people: new PeopleController(this.people),
       trips: new TripController(this.trips, this.publisher),
       invites: new InviteController(this.invites, this.publisher),
+      invitations: new InvitationController(this.invitations, this.publisher),
+      notifications: new NotificationController(this.notifications),
       members: new MemberController(this.members, this.publisher),
       route: new RouteController(this.route, this.publisher),
       expenses: new ExpenseController(this.expenses, this.publisher),

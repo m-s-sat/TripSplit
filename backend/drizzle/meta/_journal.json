@@ -15,6 +15,13 @@
       "when": 1796888623436,
       "tag": "0001_accounts",
       "breakpoints": false
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796897128882,
+      "tag": "0002_invitations_notifications",
+      "breakpoints": false
     }
   ]
 }

@@ -3,7 +3,6 @@ import {
   CLIENT_HEADER,
   CLIENT_HEADER_VALUE,
   type AccountDto,
-  type AddAccountMemberInput,
   type AddMemberInput,
   type ApiErrorBody,
   type ApiErrorCode,
@@ -16,17 +15,21 @@ import {
   type GoogleAuthInput,
   type GoogleAuthResult,
   type GoogleSignupInput,
+  type InvitationDto,
   type JoinPreviewDto,
   type JoinResultDto,
   type JoinTripInput,
   type LoginInput,
+  type MarkNotificationsReadInput,
   type MoveStopInput,
+  type NotificationPageDto,
   type OtpLoginInput,
   type OtpRequestInput,
   type OtpSentDto,
   type PasswordResetTicketDto,
   type ResetPasswordInput,
   type ResetVerifyInput,
+  type SendInvitationInput,
   type SessionDto,
   type SignupStartInput,
   type SignupVerifyInput,
@@ -35,6 +38,7 @@ import {
   type TripReport,
   type TripSnapshot,
   type TripSummaryDto,
+  type UnreadCountDto,
   type UpdateExpenseInput,
   type UpdateMemberInput,
   type UpdateStopInput,
@@ -312,8 +316,44 @@ export class ApiClient {
     return this.request('DELETE', `/trips/${tripId}/transfers/${transferId}`);
   }
 
-  addAccountMember(tripId: string, input: AddAccountMemberInput): Promise<TripSnapshot> {
-    return this.request('POST', `/trips/${tripId}/members/account`, { body: input });
+  sendInvitation(tripId: string, input: SendInvitationInput): Promise<TripSnapshot> {
+    return this.request('POST', `/trips/${tripId}/invitations`, { body: input });
+  }
+
+  cancelInvitation(tripId: string, invitationId: string): Promise<TripSnapshot> {
+    return this.request('DELETE', `/trips/${tripId}/invitations/${invitationId}`);
+  }
+
+  myInvitations(): Promise<InvitationDto[]> {
+    return this.request('GET', '/invitations');
+  }
+
+  acceptInvitation(invitationId: string): Promise<JoinResultDto> {
+    return this.request('POST', `/invitations/${invitationId}/accept`);
+  }
+
+  declineInvitation(invitationId: string): Promise<InvitationDto> {
+    return this.request('POST', `/invitations/${invitationId}/decline`);
+  }
+
+  notifications(cursor?: string): Promise<NotificationPageDto> {
+    return this.request('GET', `/notifications${query({ cursor })}`);
+  }
+
+  unreadNotifications(): Promise<UnreadCountDto> {
+    return this.request('GET', '/notifications/unread');
+  }
+
+  markNotificationsRead(input: MarkNotificationsReadInput): Promise<UnreadCountDto> {
+    return this.request('POST', '/notifications/read', { body: input });
+  }
+
+  markAllNotificationsRead(): Promise<UnreadCountDto> {
+    return this.request('POST', '/notifications/read-all');
+  }
+
+  exitTrip(tripId: string): Promise<TripDeleteResultDto> {
+    return this.request('POST', `/trips/${tripId}/exit`);
   }
 
   inviteByEmail(tripId: string, email: string): Promise<EmailInviteDto> {

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRight, ChevronLeft, UserPlus } from 'lucide-react';
 import { formatDateShort, type MemberDto, type TripDto } from '@tripsplit/shared';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Avatar } from '@/components/ui/bits';
 import { useSession, type DemoState } from '@/lib/session';
 import { PersonaSwitcher } from '../PersonaSwitcher';
@@ -52,6 +53,7 @@ export function TripMobileHeader({ trip, base, members, online, peopleLabel, dem
         >
           <UserPlus className="size-4" aria-hidden />
         </button>
+        <NotificationBell />
         {account ? (
           <Link href="/profile" aria-label="Profile" className="-mr-1 rounded-full p-1 hover:bg-ink/5">
             <Avatar name={account.name} color={PROFILE_AVATAR_COLOR} size={PROFILE_AVATAR_SIZE} />

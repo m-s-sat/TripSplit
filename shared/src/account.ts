@@ -151,6 +151,7 @@ export interface PublicUserDto {
   username: string;
   name: string;
   inTrip: boolean;
+  invitationId: string | null;
 }
 
 export const USER_SEARCH_KINDS = ['USERNAME', 'EMAIL'] as const;
@@ -167,7 +168,7 @@ export interface EmailInviteDto {
   resendInSeconds: number;
 }
 
-export const TRIP_DELETE_MODES = ['DELETE', 'HIDE'] as const;
+export const TRIP_DELETE_MODES = ['DELETE', 'EXIT'] as const;
 export type TripDeleteMode = (typeof TRIP_DELETE_MODES)[number];
 
 export interface TripHistoryDto extends TripSummaryDto {
@@ -182,5 +183,5 @@ export interface TripHistoryDto extends TripSummaryDto {
 
 export interface TripDeleteResultDto {
   tripId: string;
-  mode: 'DELETED' | 'HIDDEN';
+  mode: 'DELETED' | 'EXITED';
 }

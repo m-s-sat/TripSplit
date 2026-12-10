@@ -1,35 +1,33 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { SearchX, UserRoundCheck } from 'lucide-react';
-import type { PublicUserDto, UserSearchDto } from '@tripsplit/shared';
 import { useTripView } from '@/components/trip/TripContext';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
 import { errorMessage } from '@/lib/api';
-import { queryKeys, useTripMutation, useUserSearch } from '@/lib/queries';
+import { useUserSearch } from '@/lib/queries';
 import {
   SEARCH_DEBOUNCE_MS,
   SEARCH_MAX_LENGTH,
   USERNAME_SEARCH_MIN_LENGTH,
   classifySearch,
-  markUserInTrip,
   sameIntent,
   searchAnnouncement,
   searchStatus,
   searchableIntent,
   type SearchStatus,
 } from '@/lib/search';
-import { api, useSession } from '@/lib/session';
+import { useSession } from '@/lib/session';
 import { EmailInviteCard } from './EmailInviteCard';
-import { defaultActiveFrom } from './joinDay';
 import { SearchResults, SearchSkeleton } from './SearchResults';
 import { useDebouncedValue } from './timing';
 import type { EmailInvites } from './useEmailInvites';
+import type { TripInvitations } from './useTripInvitations';
 
 interface PeopleSearchProps {
   invites: EmailInvites;
+  controls: TripInvitations;
 }
 
 interface NoteProps {
@@ -50,10 +48,9 @@ function Note({ icon, title, body }: NoteProps) {
   );
 }
 
-export function PeopleSearch({ invites }: PeopleSearchProps) {
-  const { tripId, snapshot } = useTripView();
+export function PeopleSearch({ invites, controls }: PeopleSearchProps) {
+  const { tripId } = useTripView();
   const { account } = useSession();
-  const client = useQueryClient();
   const [raw, setRaw] = useState('');
   const settledRaw = useDebouncedValue(raw, SEARCH_DEBOUNCE_MS);
 
@@ -68,21 +65,6 @@ export function PeopleSearch({ invites }: PeopleSearchProps) {
     { data: search.data, fresh, error: current && search.isError ? errorMessage(search.error) : null },
     { username: account?.username ?? null, email: account?.email ?? null },
   );
-
-  const add = useTripMutation(
-    tripId,
-    (user: PublicUserDto) => api.addAccountMember(tripId, { userId: user.id, activeFrom: defaultActiveFrom(snapshot.trip, Date.now()) }),
-    { success: (user) => `Added @${user.username}` },
-  );
-
-  const addUser = (user: PublicUserDto) => {
-    add.mutate(user, {
-      onSuccess: () => {
-        client.setQueriesData<UserSearchDto>({ queryKey: queryKeys.userSearchIn(tripId) }, (data) => markUserInTrip(data, user.id));
-      },
-      onError: () => void client.invalidateQueries({ queryKey: queryKeys.userSearchIn(tripId) }),
-    });
-  };
 
   return (
     <div>
@@ -105,13 +87,7 @@ export function PeopleSearch({ invites }: PeopleSearchProps) {
         {searchAnnouncement(status)}
       </p>
       <div className="mt-3 empty:mt-0">
-        <SearchBody
-          status={status}
-          addingId={add.isPending ? (add.variables?.id ?? null) : null}
-          onAdd={addUser}
-          onRetry={() => void search.refetch()}
-          invites={invites}
-        />
+        <SearchBody status={status} controls={controls} onRetry={() => void search.refetch()} invites={invites} />
       </div>
     </div>
   );
@@ -119,13 +95,12 @@ export function PeopleSearch({ invites }: PeopleSearchProps) {
 
 interface SearchBodyProps {
   status: SearchStatus;
-  addingId: string | null;
-  onAdd: (user: PublicUserDto) => void;
+  controls: TripInvitations;
   onRetry: () => void;
   invites: EmailInvites;
 }
 
-function SearchBody({ status, addingId, onAdd, onRetry, invites }: SearchBodyProps) {
+function SearchBody({ status, controls, onRetry, invites }: SearchBodyProps) {
   switch (status.kind) {
     case 'IDLE':
       return null;
@@ -145,7 +120,7 @@ function SearchBody({ status, addingId, onAdd, onRetry, invites }: SearchBodyPro
         </div>
       );
     case 'FOUND':
-      return <SearchResults users={status.users} updating={status.updating} addingId={addingId} onAdd={onAdd} />;
+      return <SearchResults users={status.users} updating={status.updating} controls={controls} />;
     case 'SELF':
       return <Note icon={<UserRoundCheck className="size-4" aria-hidden />} title="That is you" body="You are already on this trip." />;
     case 'NO_USERNAME':

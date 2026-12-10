@@ -34,7 +34,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (item: Omit<ToastItem, 'id'>) => {
       counter.current += 1;
       const id = counter.current;
-      setItems((list) => [...list.slice(-2), { ...item, id }]);
+      setItems((list) => (list.some((shown) => shown.message === item.message) ? list : [...list.slice(-2), { ...item, id }]));
       window.setTimeout(() => dismiss(id), item.action ? 6000 : 3500);
     },
     [dismiss],

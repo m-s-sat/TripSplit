@@ -60,5 +60,6 @@ export function welcomeMessage(name: string): string {
 
 export function accountTripMessage(event: AccountTripEvent): string {
   if (event.change === 'DELETED') return `${event.tripName} was deleted`;
-  return event.byName ? `${event.byName} added you to ${event.tripName}` : `You were added to ${event.tripName}`;
+  if (event.change === 'EXITED') return `You exited ${event.tripName}`;
+  return event.byName ? `${event.byName} added you to ${event.tripName}` : `You joined ${event.tripName}`;
 }

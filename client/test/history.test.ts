@@ -33,7 +33,7 @@ function history(id: string, startDate: string, endDate: string, overrides: Part
     role: 'MEMBER',
     joinedAt: `${startDate}T00:00:00.000Z`,
     settled: true,
-    deleteMode: 'HIDE',
+    deleteMode: 'EXIT',
     canDelete: true,
     deleteBlockedReason: null,
     deletesOn: retentionDate(endDate),
@@ -135,16 +135,18 @@ describe('delete copy', () => {
     expect(copy.title).toBe('Delete this trip?');
   });
 
-  it('explains that removing only hides the trip for the viewer', () => {
-    const copy = deleteCopy(history('x', '2026-09-01', '2026-09-03', { deleteMode: 'HIDE', name: 'Goa' }));
-    expect(copy.action).toBe('Remove from my history');
-    expect(copy.description).toContain('hidden for you only');
+  it('explains that exiting only takes the viewer off the trip', () => {
+    const copy = deleteCopy(history('x', '2026-09-01', '2026-09-03', { deleteMode: 'EXIT', name: 'Goa' }));
+    expect(copy.action).toBe('Exit trip');
+    expect(copy.title).toBe('Exit this trip?');
+    expect(copy.confirm).toBe('Exit trip');
+    expect(copy.description).toContain('You leave Goa and lose access to it');
     expect(copy.description).toContain('Everyone else keeps the trip');
   });
 
   it('confirms what happened', () => {
     expect(deleteDoneMessage({ mode: 'DELETED' }, 'Goa')).toBe('Goa deleted for everyone');
-    expect(deleteDoneMessage({ mode: 'HIDDEN' }, 'Goa')).toBe('Goa removed from your history');
+    expect(deleteDoneMessage({ mode: 'EXITED' }, 'Goa')).toBe('You exited Goa');
   });
 
   it('labels roles', () => {

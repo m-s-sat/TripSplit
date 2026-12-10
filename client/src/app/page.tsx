@@ -5,6 +5,7 @@ import { HomeHeader } from '@/components/home/HomeHeader';
 import { HomeHero } from '@/components/home/HomeHero';
 import { HowItWorks } from '@/components/home/HowItWorks';
 import { JoinCodeForm } from '@/components/home/JoinCodeForm';
+import { PendingInvites } from '@/components/home/PendingInvites';
 import { YourTrips } from '@/components/home/YourTrips';
 import { Main } from '@/components/ui/Landmarks';
 import { useSession } from '@/lib/session';
@@ -25,7 +26,12 @@ export default function HomePage() {
         </aside>
 
         <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:[&>*:first-child]:mt-0">
-          {signedIn ? <YourTrips /> : null}
+          {signedIn ? (
+            <>
+              <PendingInvites />
+              <YourTrips />
+            </>
+          ) : null}
           <FeatureGrid />
         </div>
       </div>

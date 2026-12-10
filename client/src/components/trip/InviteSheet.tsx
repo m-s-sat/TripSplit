@@ -3,9 +3,11 @@
 import { useId } from 'react';
 import { Lock, Sparkles } from 'lucide-react';
 import { Sheet } from '@/components/ui/Sheet';
+import { PendingInvitations } from './invite/PendingInvitations';
 import { PeopleSearch } from './invite/PeopleSearch';
 import { ShareInvite } from './invite/ShareInvite';
 import { useEmailInvites, type EmailInvites } from './invite/useEmailInvites';
+import { useTripInvitations } from './invite/useTripInvitations';
 import { useTripView } from './TripContext';
 
 interface InviteSheetProps {
@@ -21,17 +23,18 @@ interface AddPeopleProps {
 
 function AddPeople({ invites }: AddPeopleProps) {
   const { snapshot, isClosed } = useTripView();
+  const controls = useTripInvitations();
   const headingId = useId();
   const blocked = isClosed
-    ? { icon: Lock, text: 'This trip is closed, so nobody new can be added. An admin can reopen it from the report.' }
+    ? { icon: Lock, text: 'This trip is closed, so nobody new can join. An admin can reopen it from the report.' }
     : snapshot.trip.isDemo
-      ? { icon: Sparkles, text: 'Adding people by username or email works on your own trips. Start one to invite your friends.' }
+      ? { icon: Sparkles, text: 'Inviting people by username or email works on your own trips. Start one to invite your friends.' }
       : null;
 
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId} className="mb-3 text-[15px] font-bold">
-        Add people
+        Invite people
       </h3>
       {blocked ? (
         <p className="flex items-start gap-2 rounded-[22px] bg-white p-4 text-[13px] text-muted shadow-[var(--shadow-card)]">
@@ -39,8 +42,9 @@ function AddPeople({ invites }: AddPeopleProps) {
           {blocked.text}
         </p>
       ) : (
-        <PeopleSearch invites={invites} />
+        <PeopleSearch invites={invites} controls={controls} />
       )}
+      <PendingInvitations invitations={snapshot.invitations} controls={controls} />
     </section>
   );
 }
@@ -55,7 +59,7 @@ export function InviteSheet({ open, onClose, code, tripName }: InviteSheetProps)
       open={open}
       onClose={onClose}
       title="Invite your group"
-      description="Add friends by username or email, or share the link so anyone can join and pick the day they arrive."
+      description="Invite friends by username or email. They join once they accept. Or share the link so anyone can join and pick the day they arrive."
     >
       <AddPeople invites={invites} />
       <section aria-labelledby={shareHeadingId} className="mt-6">

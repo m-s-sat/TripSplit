@@ -81,7 +81,8 @@ describe('copy helpers', () => {
   it('describes account trip events', () => {
     const base = { tripId: 't1', tripName: 'Goa Getaway' };
     expect(accountTripMessage({ ...base, change: 'ADDED', byName: 'Aman' })).toBe('Aman added you to Goa Getaway');
-    expect(accountTripMessage({ ...base, change: 'ADDED', byName: null })).toBe('You were added to Goa Getaway');
+    expect(accountTripMessage({ ...base, change: 'ADDED', byName: null })).toBe('You joined Goa Getaway');
+    expect(accountTripMessage({ ...base, change: 'EXITED', byName: null })).toBe('You exited Goa Getaway');
     expect(accountTripMessage({ ...base, change: 'DELETED', byName: 'Aman' })).toBe('Goa Getaway was deleted');
   });
 });

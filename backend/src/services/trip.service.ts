@@ -15,14 +15,16 @@ import {
   type TripSummaryDto,
   type UpdateTripInput,
 } from '@tripsplit/shared';
-import { ConflictError } from '../core/errors';
+import { BadRequestError, ConflictError } from '../core/errors';
 import type { Db } from '../db/client';
 import { memberPeriods, members, stops, trips, type MemberRow, type StopRow, type TripRow, type UserRow } from '../db/schema';
 import { iso } from '../mappers/dto';
 import { JoinCode } from '../utils/join-code';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
+import type { ExitedMembersGuard } from './exit-guard';
 import type { MemberService } from './member.service';
+import type { NotificationService } from './notification.service';
 import type { SnapshotService, TripBalances } from './snapshot.service';
 import type { AccountNotice, TripChange } from './types';
 
@@ -40,20 +42,38 @@ export interface CreatedTrip {
 export interface TripRemoval {
   result: TripDeleteResultDto;
   notices: AccountNotice[];
+  change: TripChange | null;
+  exitedUserId: string | null;
+}
+
+interface ExitProblem {
+  message: string;
+  balance: boolean;
 }
 
 export const UNSETTLED_TRIP = 'Everyone has to settle up before this trip can be deleted';
+export const LAST_ADMIN = 'A trip needs at least one admin. Make someone else an admin first.';
+export const LAST_ACCOUNT = 'You are the only person on this trip with an account. Delete the trip instead once everyone is settled.';
 
 function settledAll(balances: TripBalances): boolean {
   return Object.values(balances.ledger.members).every((entry) => entry.net === 0);
 }
 
-function ownBalanceBlock(net: number, currency: string): string | null {
+export function ownBalanceBlock(net: number, currency: string): string | null {
   if (net === 0) return null;
   const amount = formatMoney(Math.abs(net), currency);
   return net < 0
-    ? `You still owe ${amount}. Settle up before removing this trip.`
-    : `You are still owed ${amount}. Settle up before removing this trip.`;
+    ? `You still owe ${amount}. Settle up before exiting this trip.`
+    : `You are still owed ${amount}. Settle up before exiting this trip.`;
+}
+
+function exitProblem(member: MemberRow, balances: TripBalances, currency: string): ExitProblem | null {
+  const own = ownBalanceBlock(balances.ledger.members[member.id]?.net ?? 0, currency);
+  if (own) return { message: own, balance: true };
+  if (member.role !== 'ADMIN') return null;
+  const others = balances.data.members.filter((entry) => entry.member.id !== member.id && entry.member.exitedAt === null);
+  if (others.some((entry) => entry.member.role === 'ADMIN')) return null;
+  return { message: others.some((entry) => entry.member.userId !== null) ? LAST_ADMIN : LAST_ACCOUNT, balance: false };
 }
 
 export class TripService {
@@ -63,6 +83,8 @@ export class TripService {
     private readonly activity: ActivityService,
     private readonly members: MemberService,
     private readonly snapshots: SnapshotService,
+    private readonly notifications: NotificationService,
+    private readonly guard: ExitedMembersGuard,
   ) {}
 
   async listForUser(userId: string): Promise<TripSummaryDto[]> {
@@ -70,7 +92,7 @@ export class TripService {
       .select({ tripId: members.tripId, memberId: members.id })
       .from(members)
       .innerJoin(trips, eq(trips.id, members.tripId))
-      .where(and(eq(members.userId, userId), isNull(members.hiddenAt)))
+      .where(and(eq(members.userId, userId), isNull(members.exitedAt)))
       .orderBy(desc(trips.updatedAt));
     const summaries: TripSummaryDto[] = [];
     for (const row of rows) summaries.push(await this.snapshots.summary(row.tripId, row.memberId));
@@ -82,21 +104,21 @@ export class TripService {
       .select({ trip: trips, member: members })
       .from(members)
       .innerJoin(trips, eq(trips.id, members.tripId))
-      .where(and(eq(members.userId, userId), isNull(members.hiddenAt)));
+      .where(and(eq(members.userId, userId), isNull(members.exitedAt)));
     const entries: Array<{ dto: TripHistoryDto; upcoming: boolean; updatedAt: number }> = [];
     for (const { trip, member } of rows) {
       const balances = await this.snapshots.balances(trip.id);
       const summary = this.snapshots.summaryOf(balances, member.id);
       const settled = settledAll(balances);
       const admin = member.role === 'ADMIN';
-      const blocked = admin ? (settled ? null : UNSETTLED_TRIP) : ownBalanceBlock(summary.myNet, trip.currency);
+      const blocked = admin ? (settled ? null : UNSETTLED_TRIP) : (exitProblem(member, balances, trip.currency)?.message ?? null);
       entries.push({
         dto: {
           ...summary,
           role: member.role,
           joinedAt: iso(member.joinedAt),
           settled,
-          deleteMode: admin ? 'DELETE' : 'HIDE',
+          deleteMode: admin ? 'DELETE' : 'EXIT',
           canDelete: blocked === null,
           deleteBlockedReason: blocked,
           deletesOn: retentionDate(trip.endDate),
@@ -116,25 +138,62 @@ export class TripService {
 
   async remove(tripId: string, userId: string): Promise<TripRemoval> {
     const { trip, member } = await this.access.membership(tripId, userId);
+    if (member.role !== 'ADMIN') return this.exitAs(trip, member);
     const balances = await this.snapshots.balances(trip.id);
-    if (member.role !== 'ADMIN') {
-      const blocked = ownBalanceBlock(balances.ledger.members[member.id]?.net ?? 0, trip.currency);
-      if (blocked) throw new ConflictError(blocked);
-      await this.db
-        .update(members)
-        .set({ hiddenAt: new Date(), version: sql`${members.version} + 1` })
-        .where(eq(members.id, member.id));
-      return { result: { tripId: trip.id, mode: 'HIDDEN' }, notices: [] };
-    }
     if (!settledAll(balances)) throw new ConflictError(UNSETTLED_TRIP);
-    const userIds = [...new Set(balances.data.members.map((entry) => entry.member.userId).filter((id): id is string => id !== null))];
+    const userIds = [
+      ...new Set(
+        balances.data.members
+          .filter((entry) => entry.member.exitedAt === null)
+          .map((entry) => entry.member.userId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
     await this.db.delete(trips).where(eq(trips.id, trip.id));
+    await this.notifications.tripEvent(
+      trip,
+      userIds.filter((id) => id !== userId),
+      { type: 'TRIP_DELETED', actorName: member.displayName },
+      { detached: true },
+    );
     return {
       result: { tripId: trip.id, mode: 'DELETED' },
       notices: userIds.map((id) => ({
         userId: id,
         event: { tripId: trip.id, tripName: trip.name, change: 'DELETED', byName: member.displayName },
       })),
+      change: null,
+      exitedUserId: null,
+    };
+  }
+
+  async exit(tripId: string, userId: string): Promise<TripRemoval> {
+    const { trip, member } = await this.access.membership(tripId, userId);
+    return this.exitAs(trip, member);
+  }
+
+  private async exitAs(trip: TripRow, member: MemberRow): Promise<TripRemoval> {
+    const problem = exitProblem(member, await this.snapshots.balances(trip.id), trip.currency);
+    if (problem) throw problem.balance ? new ConflictError(problem.message) : new BadRequestError(problem.message);
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(members)
+        .set({ exitedAt: new Date(), version: sql`${members.version} + 1` })
+        .where(eq(members.id, member.id));
+      await this.activity.log(
+        { tripId: trip.id, actorMemberId: member.id, type: 'MEMBER_EXITED', message: `${member.displayName} exited the trip` },
+        tx,
+      );
+    });
+    const admins = await this.notifications.audience(trip.id, { exclude: [member.userId], adminsOnly: true });
+    await this.notifications.tripEvent(trip, admins, { type: 'MEMBER_EXITED', actorName: member.displayName });
+    return {
+      result: { tripId: trip.id, mode: 'EXITED' },
+      notices: member.userId
+        ? [{ userId: member.userId, event: { tripId: trip.id, tripName: trip.name, change: 'EXITED', byName: null } }]
+        : [],
+      change: { tripId: trip.id, actorMemberId: member.id, type: 'MEMBER_EXITED' },
+      exitedUserId: member.userId,
     };
   }
 
@@ -207,7 +266,7 @@ export class TripService {
   async update(tripId: string, userId: string, input: UpdateTripInput): Promise<TripChange> {
     const { trip, member } = await this.access.adminMembership(tripId, userId);
     this.access.assertOpen(trip);
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'MEMBERS', async (tx) => {
       const [updated] = await tx
         .update(trips)
         .set({
@@ -277,6 +336,7 @@ export class TripService {
           tx,
         );
       });
+      await this.announce(trip, member, 'TRIP_CLOSED');
     }
     return { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_CLOSED' };
   }
@@ -294,8 +354,14 @@ export class TripService {
           tx,
         );
       });
+      await this.announce(trip, member, 'TRIP_REOPENED');
     }
     return { tripId: trip.id, actorMemberId: member.id, type: 'TRIP_REOPENED' };
+  }
+
+  private async announce(trip: TripRow, actor: MemberRow, type: 'TRIP_CLOSED' | 'TRIP_REOPENED'): Promise<void> {
+    const recipients = await this.notifications.audience(trip.id, { exclude: [actor.userId] });
+    await this.notifications.tripEvent(trip, recipients, { type, actorName: actor.displayName });
   }
 
   private async uniqueJoinCode(): Promise<string> {

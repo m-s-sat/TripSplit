@@ -5,8 +5,11 @@ import {
   USERNAME_SEARCH_MIN_LENGTH,
   avatarColor,
   classifySearch,
+  clearInvitation,
   emailInviteNote,
-  markUserInTrip,
+  invitationFor,
+  inviteSentMessage,
+  markUserInvited,
   peopleCount,
   resendWait,
   sameIntent,
@@ -22,7 +25,7 @@ const NOBODY: SearchSelf = { username: null, email: null };
 const ME: SearchSelf = { username: 'meera', email: 'Meera@Example.com' };
 
 function user(id: string, overrides: Partial<PublicUserDto> = {}): PublicUserDto {
-  return { id, username: id, name: id.charAt(0).toUpperCase() + id.slice(1), inTrip: false, ...overrides };
+  return { id, username: id, name: id.charAt(0).toUpperCase() + id.slice(1), inTrip: false, invitationId: null, ...overrides };
 }
 
 function found(kind: UserSearchDto['kind'], query: string, users: PublicUserDto[]): UserSearchDto {
@@ -201,19 +204,47 @@ describe('cooldown helpers', () => {
   });
 });
 
-describe('markUserInTrip', () => {
-  it('flips only the added person to on this trip', () => {
+describe('invite state in search results', () => {
+  it('marks only the invited person as invited', () => {
     const data = found('USERNAME', 'ri', [user('riya'), user('rishi')]);
-    const next = markUserInTrip(data, 'riya');
-    expect(next?.users.map((u) => u.inTrip)).toEqual([true, false]);
-    expect(data.users[0].inTrip).toBe(false);
+    const next = markUserInvited(data, 'riya', 'inv-1');
+    expect(next?.users.map((u) => u.invitationId)).toEqual(['inv-1', null]);
+    expect(next?.users.map((u) => u.inTrip)).toEqual([false, false]);
+    expect(data.users[0].invitationId).toBeNull();
   });
 
   it('returns the same object when nothing changes', () => {
-    const data = found('USERNAME', 'ri', [user('riya', { inTrip: true })]);
-    expect(markUserInTrip(data, 'riya')).toBe(data);
-    expect(markUserInTrip(data, 'someone-else')).toBe(data);
-    expect(markUserInTrip(undefined, 'riya')).toBeUndefined();
+    const data = found('USERNAME', 'ri', [user('riya', { invitationId: 'inv-1' })]);
+    expect(markUserInvited(data, 'riya', 'inv-1')).toBe(data);
+    expect(markUserInvited(data, 'someone-else', 'inv-2')).toBe(data);
+    expect(markUserInvited(undefined, 'riya', 'inv-1')).toBeUndefined();
+  });
+
+  it('clears a cancelled invite and leaves other rows alone', () => {
+    const data = found('USERNAME', 'ri', [user('riya', { invitationId: 'inv-1' }), user('rishi', { invitationId: 'inv-2' })]);
+    const next = clearInvitation(data, 'inv-1');
+    expect(next?.users.map((u) => u.invitationId)).toEqual([null, 'inv-2']);
+    expect(clearInvitation(data, 'missing')).toBe(data);
+    expect(clearInvitation(undefined, 'inv-1')).toBeUndefined();
+  });
+
+  it('finds the pending invite for a person in the snapshot', () => {
+    const pending = {
+      id: 'inv-9',
+      invitee: { id: 'riya', name: 'Riya', username: 'riya' },
+      invitedBy: 'Aman',
+      activeFrom: '2026-12-12T00:00:00.000Z',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      expiresAt: '2026-12-31T00:00:00.000Z',
+      canCancel: true,
+    };
+    expect(invitationFor({ invitations: [pending] }, 'riya')).toBe('inv-9');
+    expect(invitationFor({ invitations: [pending] }, 'rishi')).toBeNull();
+    expect(invitationFor({ invitations: [] }, 'riya')).toBeNull();
+  });
+
+  it('says the invite needs an answer before they join', () => {
+    expect(inviteSentMessage('riya')).toBe('Invite sent to @riya. They join once they accept.');
   });
 });
 

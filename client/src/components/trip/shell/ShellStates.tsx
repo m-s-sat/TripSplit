@@ -24,14 +24,16 @@ export function ShellSkeleton() {
   );
 }
 
-export function TripLocked() {
+export const TRIP_LOCKED_BODY = 'Open the invite link from your group to join, or start your own trip.';
+
+export function TripLocked({ message }: { message?: string }) {
   return (
     <Main className="mx-auto w-full max-w-lg px-4 pt-10">
       <EmptyState
         titleAs="h1"
         icon={<Lock className="size-5" aria-hidden />}
         title="This trip is private"
-        body="Open the invite link from your group to join, or start your own trip."
+        body={message ?? TRIP_LOCKED_BODY}
         action={
           <Link href="/" className="text-sm font-semibold text-brand">
             Go home

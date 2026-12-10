@@ -22,6 +22,7 @@ export function member(id: string, periods: PeriodSpec[] = [[dayStart(1), null]]
     joinedAt: periods[0]?.[0] ?? dayStart(1),
     upiId: null,
     periods: periods.map(([activeFrom, activeUntil], index) => ({ id: `${id}-p${index + 1}`, activeFrom, activeUntil })),
+    exitedAt: null,
     version: 1,
     ...overrides,
   };
@@ -78,6 +79,7 @@ export function snapshot(members: MemberDto[], expenses: ExpenseDto[] = []): Tri
     expenses,
     transfers: [],
     activity: [],
+    invitations: [],
     ledger: {},
     plan: [],
     settled: false,

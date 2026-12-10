@@ -1,9 +1,11 @@
 import type { Server as HttpServer } from 'node:http';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { Server, type Socket } from 'socket.io';
 import type {
   AccountTripEvent,
   ClientToServerEvents,
+  NotificationEvent,
+  NotificationSyncEvent,
   ServerToClientEvents,
   SessionRevokeReason,
   TripChangedEvent,
@@ -12,7 +14,7 @@ import type { Db } from '../db/client';
 import { members } from '../db/schema';
 import type { AccessGate, AuthFailure } from '../services/access-gate';
 import type { SessionRevoker } from '../services/session.service';
-import type { TripChange } from '../services/types';
+import type { NotificationSink, TripSignal } from '../services/types';
 
 interface SocketData {
   userId: string;
@@ -33,7 +35,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export class RealtimeHub implements SessionRevoker {
+export class RealtimeHub implements SessionRevoker, NotificationSink {
   private io: TripServer | null = null;
   private readonly presence = new Map<string, Map<string, number>>();
 
@@ -78,7 +80,7 @@ export class RealtimeHub implements SessionRevoker {
     return io;
   }
 
-  notify(change: TripChange): void {
+  notify(change: TripSignal): void {
     const event: TripChangedEvent = {
       tripId: change.tripId,
       type: change.type,
@@ -90,6 +92,27 @@ export class RealtimeHub implements SessionRevoker {
 
   notifyUser(userId: string, event: AccountTripEvent): void {
     this.io?.to(RealtimeHub.userRoom(userId)).emit('account:trip', event);
+  }
+
+  pushNotification(userId: string, event: NotificationEvent): void {
+    this.io?.to(RealtimeHub.userRoom(userId)).emit('notification:new', event);
+  }
+
+  syncNotifications(userId: string, event: NotificationSyncEvent): void {
+    this.io?.to(RealtimeHub.userRoom(userId)).emit('notification:sync', event);
+  }
+
+  async removeFromTrip(userId: string, tripId: string): Promise<void> {
+    const io = this.io;
+    if (!io) return;
+    const sockets = await io.in(RealtimeHub.userRoom(userId)).fetchSockets();
+    for (const socket of sockets) {
+      const memberId = socket.data.watching.get(tripId);
+      if (!memberId) continue;
+      socket.data.watching.delete(tripId);
+      socket.leave(RealtimeHub.room(tripId));
+      this.removePresence(tripId, memberId);
+    }
   }
 
   async revokeUser(userId: string, keepVersion: number | null, reason: SessionRevokeReason): Promise<void> {
@@ -131,7 +154,7 @@ export class RealtimeHub implements SessionRevoker {
         const [member] = await this.db
           .select({ id: members.id })
           .from(members)
-          .where(and(eq(members.tripId, tripId), eq(members.userId, socket.data.userId)));
+          .where(and(eq(members.tripId, tripId), eq(members.userId, socket.data.userId), isNull(members.exitedAt)));
         if (!member) {
           reply({ ok: false, error: 'Not a member of this trip' });
           return;

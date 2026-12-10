@@ -56,7 +56,7 @@ function ExpenseForm({ onClose, expense }: ExpenseFormProps) {
     >
       <div className="grid min-w-0 grid-cols-1 gap-5">
         <AmountCard draft={draft} set={set} currency={trip.currency} />
-        <PaidByPicker value={draft.paidBy} members={snapshot.members} meId={me.id} onChange={(memberId) => set('paidBy', memberId)} />
+        <PaidByPicker value={draft.paidBy} members={form.members} meId={me.id} onChange={(memberId) => set('paidBy', memberId)} />
         <WhenPicker
           trip={trip}
           date={draft.date}
@@ -64,7 +64,7 @@ function ExpenseForm({ onClose, expense }: ExpenseFormProps) {
           onDateChange={(date) => set('date', date)}
           onTimeChange={(time) => set('time', time)}
         />
-        <SplitSection form={form} members={snapshot.members} meId={me.id} isAdmin={isAdmin} currency={trip.currency} />
+        <SplitSection form={form} members={form.members} meId={me.id} isAdmin={isAdmin} currency={trip.currency} />
         <ExtraDetails
           initiallyOpen={Boolean(expense?.notes || expense?.stopId)}
           stops={snapshot.stops}

@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { addAccountMemberSchema, addMemberSchema, rejoinMemberSchema, updateMemberSchema } from '@tripsplit/shared';
+import { addMemberSchema, rejoinMemberSchema, updateMemberSchema } from '@tripsplit/shared';
 import { validate } from '../core/validation';
 import type { MemberService } from '../services/member.service';
 import type { TripChangePublisher } from '../services/publisher';
@@ -17,14 +17,6 @@ export class MemberController extends TripScopedController {
     const userId = this.userId(req);
     const input = validate(addMemberSchema, req.body);
     await this.sendChange(res, await this.members.add(this.param(req, 'tripId'), userId, input), 201);
-  };
-
-  addAccount = async (req: Request, res: Response): Promise<void> => {
-    const userId = this.userId(req);
-    const input = validate(addAccountMemberSchema, req.body);
-    const outcome = await this.members.addAccount(this.param(req, 'tripId'), userId, input);
-    this.publisher.notifyAccounts([outcome.notice]);
-    await this.sendChange(res, outcome.change, 201);
   };
 
   update = async (req: Request, res: Response): Promise<void> => {

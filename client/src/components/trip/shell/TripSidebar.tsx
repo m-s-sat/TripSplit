@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { ArrowRight, ChevronLeft, Plus, UserPlus } from 'lucide-react';
 import { formatDateShort, type MemberDto, type TripDto } from '@tripsplit/shared';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Avatar } from '@/components/ui/bits';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
@@ -82,13 +83,16 @@ export function TripSidebar({
           <ChevronLeft className="size-4" aria-hidden /> All trips
         </Link>
         {account ? (
-          <Link
-            href="/profile"
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-[13px] font-semibold text-muted transition hover:bg-ink/5 hover:text-ink"
-          >
-            <Avatar name={account.name} color={PROFILE_AVATAR_COLOR} size={PROFILE_AVATAR_SIZE} />
-            Profile
-          </Link>
+          <div className="flex min-w-0 items-center gap-1">
+            <NotificationBell variant="plain" />
+            <Link
+              href="/profile"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-[13px] font-semibold text-muted transition hover:bg-ink/5 hover:text-ink"
+            >
+              <Avatar name={account.name} color={PROFILE_AVATAR_COLOR} size={PROFILE_AVATAR_SIZE} />
+              Profile
+            </Link>
+          </div>
         ) : null}
       </div>
       <div className="mx-4 mt-4 rounded-[22px] bg-ink p-4 text-white">

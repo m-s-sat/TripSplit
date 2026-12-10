@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   AccountTripEvent,
   ClientToServerEvents,
+  NotificationEvent,
   PresenceEvent,
   ServerToClientEvents,
   SessionDto,
@@ -124,23 +125,50 @@ describe('realtime', () => {
     await expect(connect(dev.token)).rejects.toThrow('token_expired');
   });
 
-  it('tells a person when someone adds them to a trip', async () => {
+  it('asks a person before they join and tells both sides what happened', async () => {
     const aman = await account(ctx, 'Aman');
     const karan = await account(ctx, 'Karan');
     const created = await client(server.app, aman.token).post('/api/trips', tripInput('Spiti Loop'));
     const trip: TripSnapshot = created.body;
+    const amanSocket = await connect(aman.token);
     const karanSocket = await connect(karan.token);
-    const notice = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+    expect(await watch(amanSocket, trip.trip.id)).toEqual({ ok: true });
 
-    const added = await client(server.app, aman.token).post(`/api/trips/${trip.trip.id}/members/account`, {
+    const invited = new Promise<NotificationEvent>((resolve) => karanSocket.once('notification:new', resolve));
+    const sent = await client(server.app, aman.token).post(`/api/trips/${trip.trip.id}/invitations`, {
       userId: karan.userId,
       activeFrom: dayStart(1),
     });
-    expect(added.status).toBe(201);
-    expect(await notice).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'ADDED', byName: 'Aman' });
+    expect(sent.status).toBe(201);
+    const invite = await invited;
+    expect(invite.unread).toBe(1);
+    expect(invite.notification).toMatchObject({ type: 'TRIP_INVITE', tripName: 'Spiti Loop', actorName: 'Aman' });
+    expect((await watch(karanSocket, trip.trip.id)).ok).toBe(false);
+
+    const invitationId = invite.notification.invitation?.id ?? '';
+    const added = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+    const accepted = new Promise<NotificationEvent>((resolve) => amanSocket.once('notification:new', resolve));
+    const joined = nextChange(amanSocket);
+    expect((await client(server.app, karan.token).post(`/api/invitations/${invitationId}/accept`)).status).toBe(201);
+    expect(await added).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'ADDED', byName: 'Aman' });
+    expect((await accepted).notification).toMatchObject({ type: 'INVITE_ACCEPTED', actorName: 'Karan' });
+    expect((await joined).type).toBe('MEMBER_JOINED');
     expect(await watch(karanSocket, trip.trip.id)).toEqual({ ok: true });
 
-    const removed = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+    const exited = new Promise<AccountTripEvent>((resolve) => karanSocket.once('account:trip', resolve));
+    const told = new Promise<NotificationEvent>((resolve) => amanSocket.once('notification:new', resolve));
+    const presence = nextPresence(amanSocket);
+    expect((await client(server.app, karan.token).post(`/api/trips/${trip.trip.id}/exit`)).status).toBe(200);
+    expect(await exited).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'EXITED', byName: null });
+    expect((await told).notification).toMatchObject({ type: 'MEMBER_EXITED', actorName: 'Karan' });
+    expect((await presence).memberIds).toEqual([trip.me.memberId]);
+    expect((await watch(karanSocket, trip.trip.id)).ok).toBe(false);
+
+    const read = new Promise<{ unread: number }>((resolve) => amanSocket.once('notification:sync', resolve));
+    expect((await client(server.app, aman.token).post('/api/notifications/read-all')).body).toEqual({ unread: 0 });
+    expect(await read).toEqual({ unread: 0 });
+
+    const removed = new Promise<AccountTripEvent>((resolve) => amanSocket.once('account:trip', resolve));
     expect((await client(server.app, aman.token).delete(`/api/trips/${trip.trip.id}`)).status).toBe(200);
     expect(await removed).toEqual({ tripId: trip.trip.id, tripName: 'Spiti Loop', change: 'DELETED', byName: 'Aman' });
   });

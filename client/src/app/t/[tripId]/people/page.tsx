@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Share2, Smartphone, UserRoundPlus } from 'lucide-react';
 import { formatMoney, tripWindow, updateMeSchema, type MemberDto } from '@tripsplit/shared';
+import { ExitTripCard } from '@/components/trip/ExitTrip';
 import { AddPersonSheet, MemberSheet } from '@/components/trip/MemberSheet';
 import { useTripView } from '@/components/trip/TripContext';
 import { Button } from '@/components/ui/Button';
@@ -13,6 +14,7 @@ import { Avatar, Card, Pill, SectionTitle, TwoColumn } from '@/components/ui/bit
 import { errorMessage } from '@/lib/api';
 import { authStore } from '@/lib/auth';
 import { cn } from '@/lib/cn';
+import { activeMembers, isExited } from '@/lib/exit';
 import { issuesToFields } from '@/lib/forms';
 import { queryKeys } from '@/lib/queries';
 import { api, useSession } from '@/lib/session';
@@ -30,10 +32,14 @@ export default function PeoplePage() {
   const sorted = [...snapshot.members].sort((a, b) => {
     if (a.id === me.id) return -1;
     if (b.id === me.id) return 1;
-    return Number(hasLeft(a)) - Number(hasLeft(b)) || a.displayName.localeCompare(b.displayName);
+    return (
+      Number(isExited(a)) - Number(isExited(b)) || Number(hasLeft(a)) - Number(hasLeft(b)) || a.displayName.localeCompare(b.displayName)
+    );
   });
+  const onTrip = activeMembers(snapshot.members).length;
+  const exitedCount = snapshot.members.length - onTrip;
 
-  const canEdit = (m: MemberDto) => !isClosed && (m.id === me.id || isAdmin);
+  const canEdit = (m: MemberDto) => !isClosed && !isExited(m) && (m.id === me.id || isAdmin);
 
   return (
     <>
@@ -53,28 +59,31 @@ export default function PeoplePage() {
                 ) : null
               }
             >
-              {snapshot.members.length} {snapshot.members.length === 1 ? 'person' : 'people'}
+              {onTrip} {onTrip === 1 ? 'person' : 'people'}
+              {exitedCount > 0 ? `, ${exitedCount} exited` : ''}
             </SectionTitle>
 
             <Card className="divide-y divide-line p-0">
               {sorted.map((m) => {
                 const net = snapshot.ledger[m.id]?.net ?? 0;
                 const away = underway && !isActiveAt(m, now);
+                const exited = isExited(m);
                 const left = hasLeft(m);
                 const editable = canEdit(m);
                 const body = (
                   <>
-                    <Avatar name={m.displayName} color={m.color} size={40} online={online.has(m.id)} dimmed={left} />
+                    <Avatar name={m.displayName} color={m.color} size={40} online={online.has(m.id)} dimmed={left || exited} />
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-1.5 text-[15px] font-semibold">
                         <span className="truncate">{m.displayName}</span>
                         {m.id === me.id ? <Pill tone="brand">You</Pill> : null}
                         {m.role === 'ADMIN' ? <Pill>Admin</Pill> : null}
                         {m.userId === null ? <Pill>Not on the app</Pill> : null}
+                        {exited ? <Pill>Exited</Pill> : null}
                       </p>
-                      <p className={cn('text-[13px]', left ? 'text-owes' : 'text-muted')}>
-                        {periodLabel(m, trip)}
-                        {left ? ' · left' : away ? ' · not here right now' : ''}
+                      <p className={cn('text-[13px]', left && !exited ? 'text-owes' : 'text-muted')}>
+                        {exited ? 'Exited the trip after settling up' : periodLabel(m, trip)}
+                        {exited ? '' : left ? ' · left' : away ? ' · not here right now' : ''}
                       </p>
                     </div>
                     <div className="text-right">
@@ -121,6 +130,7 @@ export default function PeoplePage() {
 
             <SectionTitle>Getting paid</SectionTitle>
             <UpiCard />
+            <ExitTripCard />
           </>
         }
       />

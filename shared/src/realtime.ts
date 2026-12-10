@@ -1,3 +1,5 @@
+import type { NotificationEvent, NotificationSyncEvent } from './notifications';
+
 export const ACTIVITY_TYPES = [
   'TRIP_CREATED',
   'TRIP_UPDATED',
@@ -20,6 +22,10 @@ export const ACTIVITY_TYPES = [
   'EXPENSE_RESTORED',
   'TRANSFER_RECORDED',
   'TRANSFER_DELETED',
+  'MEMBER_INVITED',
+  'INVITE_CANCELLED',
+  'INVITE_DECLINED',
+  'MEMBER_EXITED',
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
@@ -49,7 +55,7 @@ export interface SessionRevokedEvent {
   at: string;
 }
 
-export const ACCOUNT_TRIP_CHANGES = ['ADDED', 'DELETED'] as const;
+export const ACCOUNT_TRIP_CHANGES = ['ADDED', 'DELETED', 'EXITED'] as const;
 export type AccountTripChange = (typeof ACCOUNT_TRIP_CHANGES)[number];
 
 export interface AccountTripEvent {
@@ -64,6 +70,8 @@ export interface ServerToClientEvents {
   presence: (event: PresenceEvent) => void;
   'session:revoked': (event: SessionRevokedEvent) => void;
   'account:trip': (event: AccountTripEvent) => void;
+  'notification:new': (event: NotificationEvent) => void;
+  'notification:sync': (event: NotificationSyncEvent) => void;
 }
 
 export interface ClientToServerEvents {

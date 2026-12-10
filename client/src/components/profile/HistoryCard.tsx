@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useId } from 'react';
-import { ArrowRight, CalendarDays, Clock, EyeOff, Trash2 } from 'lucide-react';
+import { ArrowRight, CalendarDays, Clock, LogOut, Trash2 } from 'lucide-react';
 import { formatMoney, type TripHistoryDto } from '@tripsplit/shared';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/bits';
@@ -18,7 +18,7 @@ export function HistoryCard({ trip, past, onDelete }: HistoryCardProps) {
   const balance = balanceWords(trip.myNet, trip.currency);
   const copy = deleteCopy(trip);
   const blockedReason = trip.canDelete ? null : (trip.deleteBlockedReason ?? 'You cannot remove this trip yet.');
-  const ActionIcon = trip.deleteMode === 'DELETE' ? Trash2 : EyeOff;
+  const ActionIcon = trip.deleteMode === 'DELETE' ? Trash2 : LogOut;
 
   return (
     <article className="relative h-full rounded-[22px] bg-card p-4 shadow-[var(--shadow-card)] transition hover:shadow-[0_12px_32px_rgb(15_18_38/0.10)]">

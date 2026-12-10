@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { LogOut, Sparkles } from 'lucide-react';
 import type { AccountDto } from '@tripsplit/shared';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, Skeleton } from '@/components/ui/bits';
@@ -47,7 +48,7 @@ function DemoNote({ tripId }: { tripId: string }) {
         titleAs="h2"
         icon={<Sparkles className="size-5" aria-hidden />}
         title="Profiles are for real accounts"
-        body="You are exploring the demo trip. Sign up to keep your own trips, add friends by username and see your trip history here."
+        body="You are exploring the demo trip. Sign up to keep your own trips, invite friends by username and see your trip history here."
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Link
@@ -119,7 +120,7 @@ export function ProfileView() {
 
   return (
     <Main className="mx-auto min-h-dvh w-full max-w-lg px-4 pb-16 sm:max-w-2xl lg:max-w-6xl lg:px-8">
-      <PageHeader title="Profile" />
+      <PageHeader title="Profile" action={<NotificationBell />} />
       {content}
     </Main>
   );

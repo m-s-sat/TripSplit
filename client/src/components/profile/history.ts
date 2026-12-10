@@ -1,4 +1,5 @@
 import { TRIP_RETENTION_DAYS, formatMoney, type Role, type TripDeleteResultDto, type TripHistoryDto } from '@tripsplit/shared';
+import { exitDoneMessage } from '@/lib/exit';
 
 export type BalanceTone = 'neutral' | 'gets' | 'owes';
 
@@ -82,10 +83,10 @@ export function deleteCopy(trip: Pick<TripHistoryDto, 'deleteMode' | 'name' | 'm
     };
   }
   return {
-    action: 'Remove from my history',
-    title: 'Remove this trip from your history?',
-    description: `${trip.name} is hidden for you only. Everyone else keeps the trip, its expenses and balances.`,
-    confirm: 'Remove it',
+    action: 'Exit trip',
+    title: 'Exit this trip?',
+    description: `You leave ${trip.name} and lose access to it. Everyone else keeps the trip, its expenses and balances.`,
+    confirm: 'Exit trip',
   };
 }
 
@@ -96,5 +97,5 @@ export function historyAnnouncement(status: 'pending' | 'error' | 'success', cou
 }
 
 export function deleteDoneMessage(result: Pick<TripDeleteResultDto, 'mode'>, name: string): string {
-  return result.mode === 'DELETED' ? `${name} deleted for everyone` : `${name} removed from your history`;
+  return result.mode === 'DELETED' ? `${name} deleted for everyone` : exitDoneMessage(name);
 }

@@ -3,6 +3,7 @@ import {
   parseAmountToMinor,
   type CreateExpenseInput,
   type ExpenseCore,
+  type ExpenseDto,
   type MemberDto,
   type ParticipantInput,
 } from '@tripsplit/shared';
@@ -58,6 +59,20 @@ export function expenseBodyOf(draft: ExpenseDraft, core: ExpenseCore): ExpenseBo
     notes: draft.notes.trim(),
     participants: core.participants,
   };
+}
+
+export function pickableMembers(members: MemberDto[], expense?: Pick<ExpenseDto, 'paidByMemberId' | 'participants'>): MemberDto[] {
+  if (!expense) return members.filter((member) => member.exitedAt === null);
+  const involved = new Set([expense.paidByMemberId, ...expense.participants.map((p) => p.memberId)]);
+  return members.filter((member) => member.exitedAt === null || involved.has(member.id));
+}
+
+export function withExitedExcluded(participants: ParticipantInput[], members: MemberDto[]): ParticipantInput[] {
+  const listed = new Set(participants.map((p) => p.memberId));
+  const extra = members
+    .filter((member) => member.exitedAt !== null && !listed.has(member.id))
+    .map((member) => ({ memberId: member.id, kind: 'EXCLUDED' as const }));
+  return extra.length === 0 ? participants : [...participants, ...extra];
 }
 
 export function activityIndexOf(members: MemberDto[]): ActivityIndex {

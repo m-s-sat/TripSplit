@@ -3,10 +3,13 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { formatMoney, type CreateExpenseInput, type ParticipantInput, type UpdateExpenseInput } from '@tripsplit/shared';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../core/errors';
 import type { Db } from '../db/client';
-import { expenseParticipants, expenses, members, type MemberRow } from '../db/schema';
+import { expenseParticipants, expenses, members, type MemberRow, type TripRow } from '../db/schema';
 import type { AccessService } from './access.service';
 import type { ActivityService } from './activity.service';
+import type { ExitedMembersGuard } from './exit-guard';
+import type { NotificationService } from './notification.service';
 import type { RouteService } from './route.service';
+import type { SnapshotService } from './snapshot.service';
 import type { TripChange } from './types';
 
 type CreateExpense = Omit<CreateExpenseInput, 'isFixed'> & { isFixed: boolean };
@@ -26,6 +29,9 @@ export class ExpenseService {
     private readonly access: AccessService,
     private readonly activity: ActivityService,
     private readonly route: RouteService,
+    private readonly snapshots: SnapshotService,
+    private readonly notifications: NotificationService,
+    private readonly guard: ExitedMembersGuard,
   ) {}
 
   async create(tripId: string, userId: string, input: CreateExpense): Promise<ExpenseCreateOutcome> {
@@ -39,7 +45,7 @@ export class ExpenseService {
     this.access.assertOpen(trip);
     await this.validateRefs(trip.id, input);
     const id = input.id ?? randomUUID();
-    const inserted = await this.db.transaction(async (tx) => {
+    const inserted = await this.guard.run(this.db, trip.id, 'EXPENSE', async (tx) => {
       const rows = await tx
         .insert(expenses)
         .values({
@@ -73,13 +79,34 @@ export class ExpenseService {
       return true;
     });
     if (!inserted) return { kind: 'replayed', tripId: trip.id, memberId: member.id };
+    await this.notifySplit(trip, member, id, input.title, input.amountMinor);
     return { kind: 'created', change: { tripId: trip.id, actorMemberId: member.id, type: 'EXPENSE_ADDED' } };
+  }
+
+  private async notifySplit(trip: TripRow, actor: MemberRow, expenseId: string, title: string, amountMinor: number): Promise<void> {
+    if (trip.isDemo) return;
+    const { data, ledger } = await this.snapshots.balances(trip.id);
+    const shares = ledger.resolved.get(expenseId)?.shares ?? {};
+    const recipients = data.members
+      .filter(
+        ({ member }) =>
+          (shares[member.id] ?? 0) > 0 && member.exitedAt === null && member.userId !== null && member.userId !== actor.userId,
+      )
+      .map(({ member }) => member.userId)
+      .filter((userId): userId is string => userId !== null);
+    await this.notifications.tripEvent(trip, [...new Set(recipients)], {
+      type: 'EXPENSE_ADDED',
+      actorName: actor.displayName,
+      subject: title,
+      amountMinor,
+      currency: trip.currency,
+    });
   }
 
   async update(tripId: string, expenseId: string, userId: string, input: UpdateExpense): Promise<TripChange> {
     const { trip, member } = await this.access.editableMembership(tripId, userId);
     await this.validateRefs(trip.id, input);
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'EXPENSE', async (tx) => {
       const [updated] = await tx
         .update(expenses)
         .set({
@@ -127,7 +154,7 @@ export class ExpenseService {
 
   async remove(tripId: string, expenseId: string, userId: string): Promise<TripChange> {
     const { trip, member } = await this.access.editableMembership(tripId, userId);
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'EXPENSE', async (tx) => {
       const [removed] = await tx
         .update(expenses)
         .set({ deletedAt: new Date(), version: sql`${expenses.version} + 1` })
@@ -144,7 +171,7 @@ export class ExpenseService {
 
   async restore(tripId: string, expenseId: string, userId: string): Promise<TripChange> {
     const { trip, member } = await this.access.editableMembership(tripId, userId);
-    await this.db.transaction(async (tx) => {
+    await this.guard.run(this.db, trip.id, 'EXPENSE', async (tx) => {
       const [restored] = await tx
         .update(expenses)
         .set({ deletedAt: null, version: sql`${expenses.version} + 1` })
